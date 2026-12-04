@@ -42,6 +42,11 @@ jobs:
           path: packages
           key: nuget-${{ hashFiles('RadSwitch2/packages.config') }}
 
+      # Release and ReleaseShared builds also create an installer with Inno Setup (CreateInstaller in RadSwitch2.vcxproj).
+      - name: Install Inno Setup
+        if: matrix.artifact != ''
+        run: choco install innosetup -y --no-progress
+
       - name: Restore NuGet packages
         run: msbuild RadSwitch2.sln -t:restore -p:RestorePackagesConfig=true -nologo -v:minimal
 
@@ -65,6 +70,9 @@ jobs:
           $zip = "$dist/${{ matrix.artifact }}.zip"
           if (-not (Test-Path $zip)) { throw "$zip was not created" }
           "zip=$zip" >> $env:GITHUB_OUTPUT
+          $setup = "$dist/${{ matrix.artifact }}-setup.exe"
+          if (-not (Test-Path $setup)) { throw "$setup was not created" }
+          "setup=$setup" >> $env:GITHUB_OUTPUT
 
       # archive: false uploads the zip as-is (no zip-in-a-zip); the artifact is named after the file,
       # e.g. RadSwitch2-x64-framework.zip.
@@ -73,5 +81,13 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.output.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload installer
+        if: matrix.artifact != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.output.outputs.setup }}
           archive: false
           if-no-files-found: error

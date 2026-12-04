@@ -43,6 +43,15 @@ namespace winrt::RadSwitch2::implementation
         if (HasSwitch(L"test-crash"))
             throw hresult_error(E_FAIL, L"Test crash requested with --test-crash.");
 
+        // --exit: ask a running RadSwitch2 to quit (used by the installer before upgrading or
+        // uninstalling), then quit without starting. Does nothing if none is running.
+        if (HasSwitch(L"exit"))
+        {
+            SwitcherWindow::SignalRunningInstance(SwitcherWindow::InstanceRequest::Exit);
+            Exit();
+            return;
+        }
+
         bool showList = HasSwitch(L"show");
 
         // Only one instance should own the Alt+Tab keyboard hook.
@@ -51,7 +60,7 @@ namespace winrt::RadSwitch2::implementation
         {
             // Already running: "RadSwitch2.exe --show" asks that instance to open its list.
             if (showList)
-                SwitcherWindow::SignalRunningInstance();
+                SwitcherWindow::SignalRunningInstance(SwitcherWindow::InstanceRequest::ShowList);
             Exit();
             return;
         }

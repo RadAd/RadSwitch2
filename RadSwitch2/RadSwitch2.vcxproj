@@ -150,6 +150,7 @@
   <ItemGroup>
     <Image Include="Assets\RadSwitch2.ico" />
     <None Include="Assets\make-icon.ps1" />
+    <None Include="..\Installer\RadSwitch2.iss" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -220,6 +221,34 @@
     <Error Condition="!Exists('$(DistStageDir)$(TargetName).exe')" Text="Distribution staging failed: $(TargetName).exe was not copied." />
     <ZipDirectory SourceDirectory="$(DistStageRoot)" DestinationFile="$(DistZip)" Overwrite="true" />
     <Message Importance="high" Text="$(MSBuildProjectName) -> $(DistZip)" />
+  </Target>
+
+  <!--
+    Installer: after a Release or ReleaseShared build, compiles Installer\RadSwitch2.iss with Inno Setup into
+    <OutDir>\..\dist\<zip name>-setup.exe, from the same staged files as the zip:
+      Release:       RadSwitch2-<platform>-setup.exe            (self-contained)
+      ReleaseShared: RadSwitch2-<platform>-framework-setup.exe  (offers to install the Windows App Runtime)
+    Inno Setup is found via the ISCC environment variable or its usual per-user / all-users install folders.
+    If it isn't installed, a warning is shown and the installer is skipped.
+  -->
+  <Target Name="CreateInstaller" AfterTargets="CreateDistZip" Condition="'$(Configuration)'!='Debug'">
+    <ItemGroup>
+      <IsccCandidate Include="$(ISCC)" Condition="'$(ISCC)'!='' and Exists('$(ISCC)')" />
+      <IsccCandidate Include="$(LocalAppData)\Programs\Inno Setup 6\ISCC.exe" Condition="Exists('$(LocalAppData)\Programs\Inno Setup 6\ISCC.exe')" />
+      <IsccCandidate Include="$(MSBuildProgramFiles32)\Inno Setup 6\ISCC.exe" Condition="Exists('$(MSBuildProgramFiles32)\Inno Setup 6\ISCC.exe')" />
+      <IsccCandidate Include="$(ProgramW6432)\Inno Setup 6\ISCC.exe" Condition="'$(ProgramW6432)'!='' and Exists('$(ProgramW6432)\Inno Setup 6\ISCC.exe')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <IsccExe>%(IsccCandidate.Identity)</IsccExe>
+      <InstallerScript>$(MSBuildProjectDirectory)\..\Installer\RadSwitch2.iss</InstallerScript>
+      <InstallerVersion Condition="'$(InstallerVersion)'==''">1.0.0</InstallerVersion>
+      <InstallerFramework>0</InstallerFramework>
+      <InstallerFramework Condition="'$(Configuration)'=='ReleaseShared'">1</InstallerFramework>
+    </PropertyGroup>
+    <Warning Condition="'$(IsccExe)'==''" Text="Inno Setup (ISCC.exe) not found, so the installer was not built. Install it (winget install JRSoftware.InnoSetup) or set the ISCC environment variable to ISCC.exe." />
+    <Exec Condition="'$(IsccExe)'!=''"
+          Command="&quot;$(IsccExe)&quot; /Q &quot;/DSourceDir=$(DistStageDir.TrimEnd('\'))&quot; &quot;/DPlatform=$(DistPlatform)&quot; &quot;/DFramework=$(InstallerFramework)&quot; &quot;/DOutputDir=$(DistDir.TrimEnd('\'))&quot; &quot;/DAppVersion=$(InstallerVersion)&quot; &quot;$(InstallerScript)&quot;" />
+    <Message Condition="'$(IsccExe)'!=''" Importance="high" Text="$(MSBuildProjectName) -> $(DistDir)$(DistName)-setup.exe" />
   </Target>
 
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">

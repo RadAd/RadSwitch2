@@ -21,11 +21,15 @@ namespace winrt::RadSwitch2::implementation
         // Opens the list without Alt held (--show). It stays open until Enter, a click or Escape.
         void ShowStickyList();
 
-        // Asks an already-running RadSwitch2 to open its list. Returns false if none was found.
-        static bool SignalRunningInstance();
+        enum class InstanceRequest { ShowList, Exit };
+
+        // Asks an already-running RadSwitch2 to open its list, or to exit (waiting until it has).
+        // Returns false if no running instance was found.
+        static bool SignalRunningInstance(InstanceRequest request);
 
     private:
         static UINT ShowListMessage();
+        static UINT ExitMessage();
         static LRESULT CALLBACK WindowSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                                    UINT_PTR id, DWORD_PTR refData);
 

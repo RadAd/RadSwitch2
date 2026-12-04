@@ -26,7 +26,7 @@ namespace
     constexpr UINT_PTR ShowListSubclassId = 0x5254;
     constexpr wchar_t WindowTitle[] = L"RadSwitch2";
 
-    std::wstring ProcessFileName(DWORD pid)
+    std::wstring ProcessImagePath(DWORD pid)
     {
         wil::unique_handle process{ OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) };
         if (!process)
@@ -35,8 +35,12 @@ namespace
         DWORD size = ARRAYSIZE(path);
         if (!QueryFullProcessImageNameW(process.get(), 0, path, &size))
             return {};
-        std::wstring full = path;
-        return full.substr(full.find_last_of(L'\\') + 1);
+        return path;
+    }
+
+    std::wstring FileNameOf(std::wstring const& path)
+    {
+        return path.substr(path.find_last_of(L'\\') + 1);
     }
 
     // Case-insensitive "contains", using the user's locale rules.
@@ -87,12 +91,26 @@ namespace winrt::RadSwitch2::implementation
         return message;
     }
 
+    UINT SwitcherWindow::ExitMessage()
+    {
+        static UINT const message = RegisterWindowMessageW(L"RadSwitch2.Exit");
+        return message;
+    }
+
     LRESULT CALLBACK SwitcherWindow::WindowSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                                         UINT_PTR, DWORD_PTR refData)
     {
+        auto* self = reinterpret_cast<SwitcherWindow*>(refData);
         if (msg == ShowListMessage())
         {
-            reinterpret_cast<SwitcherWindow*>(refData)->ShowStickyList();
+            self->ShowStickyList();
+            return 0;
+        }
+        if (msg == ExitMessage())
+        {
+            // Sent by "RadSwitch2.exe --exit" (used by the installer). Queued so the subclass
+            // isn't removed while this callback is still running.
+            self->m_dispatcher.TryEnqueue([self] { self->ExitApp(); });
             return 0;
         }
         return DefSubclassProc(hwnd, msg, wParam, lParam);
@@ -104,16 +122,16 @@ namespace winrt::RadSwitch2::implementation
         m_dispatcher.TryEnqueue([this] { ShowSwitcher(false, true); });
     }
 
-    bool SwitcherWindow::SignalRunningInstance()
+    bool SwitcherWindow::SignalRunningInstance(InstanceRequest request)
     {
-        // Find the running instance's (hidden) switcher window: titled "RadSwitch2" and owned by
-        // a process with the same executable name as this one.
-        wchar_t selfPath[MAX_PATH * 2]{};
-        GetModuleFileNameW(nullptr, selfPath, ARRAYSIZE(selfPath));
-        std::wstring selfName = selfPath;
-        selfName = selfName.substr(selfName.find_last_of(L'\\') + 1);
+        // Find the running instance's (hidden) switcher window: titled "RadSwitch2" and owned by a
+        // process with the same executable name as this one. For Exit (used by the installer) it must
+        // be the same executable path, so only the copy being upgraded/uninstalled is closed - not,
+        // say, a development build running from elsewhere.
+        std::wstring selfPath = ProcessImagePath(GetCurrentProcessId());
+        struct Search { std::wstring const* selfPath; bool samePath; HWND found; }
+            search{ &selfPath, request == InstanceRequest::Exit, nullptr };
 
-        struct Search { std::wstring const* exeName; HWND found; } search{ &selfName, nullptr };
         EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL
         {
             auto* s = reinterpret_cast<Search*>(lParam);
@@ -124,7 +142,14 @@ namespace winrt::RadSwitch2::implementation
 
             DWORD pid = 0;
             GetWindowThreadProcessId(hwnd, &pid);
-            if (pid == GetCurrentProcessId() || _wcsicmp(ProcessFileName(pid).c_str(), s->exeName->c_str()) != 0)
+            if (pid == GetCurrentProcessId())
+                return TRUE;
+
+            std::wstring otherPath = ProcessImagePath(pid);
+            bool match = s->samePath
+                ? _wcsicmp(otherPath.c_str(), s->selfPath->c_str()) == 0
+                : _wcsicmp(FileNameOf(otherPath).c_str(), FileNameOf(*s->selfPath).c_str()) == 0;
+            if (!match)
                 return TRUE;
 
             s->found = hwnd;
@@ -134,9 +159,20 @@ namespace winrt::RadSwitch2::implementation
         if (!search.found)
             return false;
 
-        // This process was just started by the user, so it may hand foreground rights to the other one.
         DWORD pid = 0;
         GetWindowThreadProcessId(search.found, &pid);
+
+        if (request == InstanceRequest::Exit)
+        {
+            // Ask it to quit and wait (up to 10 s) until it has, so its files are no longer in use.
+            wil::unique_handle process{ OpenProcess(SYNCHRONIZE, FALSE, pid) };
+            PostMessageW(search.found, ExitMessage(), 0, 0);
+            if (process)
+                WaitForSingleObject(process.get(), 10000);
+            return true;
+        }
+
+        // This process was just started by the user, so it may hand foreground rights to the other one.
         AllowSetForegroundWindow(pid);
         PostMessageW(search.found, ShowListMessage(), 0, 0);
         return true;

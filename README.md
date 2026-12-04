@@ -9,6 +9,26 @@
 An Alt+Tab replacement for Windows 10/11, written in C++/WinRT with WinUI 3 (Windows App SDK).
 Instead of thumbnails, it shows open windows as a simple vertical list with each window's icon and title.
 
+## Installing
+
+Run `RadSwitch2-<platform>-setup.exe` (`x64` for most PCs, `ARM64` for Arm PCs). It installs for your user account only by default, so no admin rights are needed; it can also install for all users. It offers:
+
+- **Start RadSwitch2 when I sign in to Windows** (ticked by default). Adds RadSwitch2 to your sign-in startup apps. You can also turn this off later in **Settings → Apps → Startup**.
+- **Launch RadSwitch2** on the last page (ticked by default).
+
+It adds a Start menu shortcut and an entry in **Apps & features**, which is where you uninstall it. Installing a newer version over an old one first closes the running RadSwitch2. Uninstalling closes it and removes the startup entry.
+
+There are two installers per platform:
+
+| Installer | Size | Windows App Runtime |
+| --- | --- | --- |
+| `RadSwitch2-<platform>-setup.exe` | ~16 MB | Included (self-contained) |
+| `RadSwitch2-<platform>-framework-setup.exe` | ~2 MB | Uses the shared Windows App Runtime 2.7+. If it isn't installed, setup adds a ticked **"Download and install the Windows App Runtime 2.7"** option. It downloads Microsoft's runtime installer (about 60 MB, pinned to version 2.7.0) and runs it quietly before installing RadSwitch2. If you untick it, RadSwitch2 offers the download when it first starts. |
+
+Both install the same app. Installing one replaces the other; when switching between them, setup first silently uninstalls the other so its files don't remain.
+
+Alternatively, use one of the zips (see [Distribution zip](#distribution-zip)): extract the `RadSwitch2` folder anywhere and run `RadSwitch2.exe`.
+
 ## Using it
 
 Start `RadSwitch2.exe`. It runs in the background with an icon in the notification area (tray). No main window opens.
@@ -41,6 +61,7 @@ Only one copy runs at a time. Starting it again does nothing unless you use `--s
 | --- | --- |
 | `--show` (also `/show` or `-show`) | Opens the list immediately, without pressing Alt+Tab. It stays open until you press Enter, click an item, press Esc or click elsewhere. Tab, Shift+Tab and the arrow keys move the selection; Alt isn't needed. If RadSwitch2 is already running, the running copy opens its list and the new process exits. |
 
+| `--exit` | Asks a RadSwitch2 running from the **same path** to quit, waits until it has (up to 10 seconds), then exits without starting. Does nothing if none is running from that path. Copies elsewhere, such as a development build, are left alone. The installer uses it before upgrading or uninstalling. |
 | `--test-crash` | Fails on purpose at startup, to check that crash logging (below) works on a PC. |
 
 `--show` is mainly for testing. In the **Debug** configuration the project passes it automatically, so pressing **F5** in Visual Studio opens the list straight away.
@@ -94,6 +115,8 @@ x86 and ARM64 work the same way. The x86 zips are in `Release\dist` and `Release
 
 Everything in the zip is inside a `RadSwitch2\` folder, so extracting it always gives a complete folder. **Copy that whole folder**; the exe alone won't run. The layout files (`App.xbf`, `SwitcherWindow.xbf`) and the resource index (`RadSwitch2.pri`) must sit next to `RadSwitch2.exe`. Without them it fails with "Cannot locate resource from 'ms-appx:///SwitcherWindow.xaml'".
 
+**Release** and **ReleaseShared** builds also create an installer from the same files: `dist\RadSwitch2-<platform>-setup.exe` for Release, and `dist\RadSwitch2-<platform>-framework-setup.exe` for ReleaseShared. If you update the Windows App SDK version, update `RuntimeMajor`, `RuntimeMinor` and `RuntimeVersion` in the script to match. This uses [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later (`winget install JRSoftware.InnoSetup`), with the script in `Installer\RadSwitch2.iss`. The build looks for `ISCC.exe` in Inno Setup's usual per-user and all-users install folders, or uses the `ISCC` environment variable if you set it. If Inno Setup isn't installed, the build shows a warning and skips the installer. To set the version shown in Apps & features, build with `-p:InstallerVersion=1.2.3` (default `1.0.0`).
+
 The zip leaves out debug symbols (`.pdb`), linker leftovers (`.exp`, `.lib`, `.ilk`), RadSwitch2's `.winmd`, the WebView2 files (not used) and the icon file (it's embedded in the exe). The files that went into the zip are also left in `dist\stage\RadSwitch2\`. This step is the `CreateDistZip` target in `RadSwitch2.vcxproj`.
 
 From a command line:
@@ -128,8 +151,8 @@ msbuild RadSwitch2.sln -p:Configuration=ReleaseShared -p:Platform=x64
 
 | Job | Artifact |
 | --- | --- |
-| Release, x64 / x86 / ARM64 | `RadSwitch2-<platform>.zip`: self-contained, runs anywhere (~23 MB) |
-| ReleaseShared, x64 / x86 / ARM64 | `RadSwitch2-<platform>-framework.zip`: needs the Windows App Runtime 2.7+ (~0.3 MB) |
+| Release, x64 / x86 / ARM64 | `RadSwitch2-<platform>.zip`: self-contained, runs anywhere (~23 MB); and `RadSwitch2-<platform>-setup.exe`: the installer |
+| ReleaseShared, x64 / x86 / ARM64 | `RadSwitch2-<platform>-framework.zip`: needs the Windows App Runtime 2.7+ (~0.3 MB); and `RadSwitch2-<platform>-framework-setup.exe`: the installer, which offers to install the runtime |
 | Debug, x64 | None; builds only, to check the Debug configuration still compiles |
 
 Each artifact is the build's distribution zip, uploaded as-is with `actions/upload-artifact@v7` and `archive: false`, so the download is the zip itself rather than a zip inside a zip.
@@ -164,6 +187,7 @@ All source is in `RadSwitch2\`.
 | `app.manifest` | Per-monitor DPI awareness and the Windows 10/11 compatibility entry |
 | `RadSwitch2.rc`, `resource.h` | Embeds the application icon in the `.exe` |
 | `Assets\RadSwitch2.ico` | The app icon (16 to 256 px), used for the `.exe` and the tray icon |
+| `..\Installer\RadSwitch2.iss` | Inno Setup script for the installer: startup option, launch-after-install option, Start menu shortcut, uninstaller |
 | `Assets\make-icon.ps1` | Script that generates `RadSwitch2.ico`. Edit the colours or layout in it and re-run it to change the icon |
 
 ### The icon
