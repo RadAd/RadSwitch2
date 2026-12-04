@@ -20,8 +20,8 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 namespace
 {
     constexpr int WidthDip = 640;
-    constexpr int RowHeightDip = 44;
-    constexpr int ChromeDip = 24;          // grid padding + list margins
+    constexpr int RowHeightDip = 40;       // ListViewItem height (matches the item template)
+    constexpr int ChromeDip = 60;          // padding 16 + filter bar 32 + row spacing 4 + window frame 8
     constexpr double MaxScreenFraction = 0.8;
     constexpr UINT_PTR ShowListSubclassId = 0x5254;
     constexpr wchar_t WindowTitle[] = L"RadSwitch2";
@@ -37,6 +37,17 @@ namespace
             return {};
         std::wstring full = path;
         return full.substr(full.find_last_of(L'\\') + 1);
+    }
+
+    // Case-insensitive "contains", using the user's locale rules.
+    bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part)
+    {
+        if (part.empty())
+            return true;
+        return FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | LINGUISTIC_IGNORECASE,
+                               text.data(), static_cast<int>(text.size()),
+                               part.data(), static_cast<int>(part.size()),
+                               nullptr, nullptr, nullptr, 0) >= 0;
     }
 }
 
@@ -59,6 +70,9 @@ namespace winrt::RadSwitch2::implementation
         m_hook.OnMove = [this](int delta) { m_dispatcher.TryEnqueue([this, delta] { MoveSelection(delta); }); };
         m_hook.OnCommit = [this] { m_dispatcher.TryEnqueue([this] { Commit(); }); };
         m_hook.OnCancel = [this] { m_dispatcher.TryEnqueue([this] { HideSwitcher(); }); };
+        m_hook.OnChar = [this](wchar_t ch) { m_dispatcher.TryEnqueue([this, ch] { m_filter.push_back(ch); ApplyFilter(); }); };
+        m_hook.OnBackspace = [this] { m_dispatcher.TryEnqueue([this] { if (!m_filter.empty()) m_filter.pop_back(); ApplyFilter(); }); };
+        m_hook.OnClearFilter = [this] { m_dispatcher.TryEnqueue([this] { m_filter.clear(); ApplyFilter(); }); };
         m_hook.Install();
 
         m_tray = std::make_unique<TrayIcon>(m_hwnd, L"RadSwitch2", [this] { ExitApp(); });
@@ -168,6 +182,7 @@ namespace winrt::RadSwitch2::implementation
             // No Alt key involved: let the hook handle Tab/arrows/Enter/Escape until the list closes.
             m_hook.Active = true;
             m_hook.Sticky = true;
+            m_hook.ResetFilter();
         }
         else
         {
@@ -177,14 +192,14 @@ namespace winrt::RadSwitch2::implementation
 
         HWND foreground = GetForegroundWindow();
 
-        m_items.Clear();
+        m_allItems.clear();
         for (HWND hwnd : WindowEnumerator::GetSwitchableWindows(m_hwnd))
         {
-            m_items.Append(make<WindowItem>(hwnd, WindowEnumerator::GetTitle(hwnd), WindowEnumerator::GetIcon(hwnd),
-                                            IsIconic(hwnd) != FALSE));
+            m_allItems.push_back(make<WindowItem>(hwnd, WindowEnumerator::GetTitle(hwnd), WindowEnumerator::GetIcon(hwnd),
+                                                  IsIconic(hwnd) != FALSE));
         }
 
-        uint32_t count = m_items.Size();
+        uint32_t count = static_cast<uint32_t>(m_allItems.size());
         if (count == 0)
         {
             m_hook.Active = false;
@@ -192,15 +207,43 @@ namespace winrt::RadSwitch2::implementation
             return;
         }
 
+        // Size for the full list; the window keeps this size while a filter is typed.
         PositionWindow(foreground, count);
 
-        uint32_t index = backward ? count - 1 : std::min<uint32_t>(1, count - 1);
-        WindowList().SelectedIndex(static_cast<int32_t>(index));
-        WindowList().ScrollIntoView(m_items.GetAt(index));
+        m_filter.clear();
+        m_openedBackward = backward;
+        ApplyFilter();
 
         m_visible = true;
         Activate();
         Win32::ForceForeground(m_hwnd);
+    }
+
+    void SwitcherWindow::ApplyFilter()
+    {
+        m_items.Clear();
+        for (auto const& item : m_allItems)
+        {
+            if (ContainsIgnoreCase(item.Title(), m_filter))
+                m_items.Append(item);
+        }
+
+        bool filtering = !m_filter.empty();
+        uint32_t count = m_items.Size();
+
+        FilterText().Text(m_filter);
+        FilterText().Visibility(filtering ? Visibility::Visible : Visibility::Collapsed);
+        FilterPlaceholder().Visibility(filtering ? Visibility::Collapsed : Visibility::Visible);
+        NoMatchesText().Visibility(filtering && count == 0 ? Visibility::Visible : Visibility::Collapsed);
+
+        if (count == 0)
+            return;
+
+        // With a filter, select the best (first) match. Without one, use the normal Alt+Tab
+        // starting point: the previous window, or the last one for Alt+Shift+Tab.
+        uint32_t index = filtering ? 0 : (m_openedBackward ? count - 1 : std::min<uint32_t>(1, count - 1));
+        WindowList().SelectedIndex(static_cast<int32_t>(index));
+        WindowList().ScrollIntoView(m_items.GetAt(index));
     }
 
     void SwitcherWindow::PositionWindow(HWND foreground, uint32_t itemCount)
@@ -249,12 +292,15 @@ namespace winrt::RadSwitch2::implementation
     {
         m_hook.Active = false;
         m_hook.Sticky = false;
+        m_hook.ResetFilter();
         if (!m_visible)
             return;
 
         m_visible = false;
         AppWindow().Hide();
         m_items.Clear();
+        m_allItems.clear();
+        m_filter.clear();
     }
 
     void SwitcherWindow::WindowList_ItemClick(IInspectable const&, ItemClickEventArgs const& e)

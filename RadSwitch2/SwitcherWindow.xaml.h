@@ -32,6 +32,7 @@ namespace winrt::RadSwitch2::implementation
         void ConfigureAppWindow();
         void ShowSwitcher(bool backward, bool sticky = false);
         void PositionWindow(HWND foreground, uint32_t itemCount);
+        void ApplyFilter();
         void MoveSelection(int delta);
         void Commit();
         void HideSwitcher();
@@ -41,7 +42,10 @@ namespace winrt::RadSwitch2::implementation
 
         HWND m_hwnd{};
         Microsoft::UI::Dispatching::DispatcherQueue m_dispatcher{ nullptr };
-        Windows::Foundation::Collections::IObservableVector<Windows::Foundation::IInspectable> m_items{ nullptr };
+        Windows::Foundation::Collections::IObservableVector<Windows::Foundation::IInspectable> m_items{ nullptr }; // shown (filtered)
+        std::vector<RadSwitch2::WindowItem> m_allItems;   // every switchable window, in Z-order
+        std::wstring m_filter;                            // text typed while the list is open
+        bool m_openedBackward{ false };
         KeyboardHook m_hook;
         std::unique_ptr<TrayIcon> m_tray;
         bool m_visible{ false };

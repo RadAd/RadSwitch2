@@ -10,9 +10,52 @@
         <DesktopAcrylicBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid Padding="8">
+    <Grid Padding="8" RowSpacing="4">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Filter bar: shows what has been typed (typing is captured by the keyboard hook). -->
+        <Grid Height="32" Padding="12,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <FontIcon
+                VerticalAlignment="Center"
+                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                FontSize="14"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Glyph="&#xE721;" />
+            <TextBlock
+                x:Name="FilterPlaceholder"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Text="Type to filter" />
+            <TextBlock
+                x:Name="FilterText"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                FontWeight="SemiBold"
+                TextTrimming="CharacterEllipsis"
+                Visibility="Collapsed" />
+        </Grid>
+
+        <TextBlock
+            x:Name="NoMatchesText"
+            Grid.Row="1"
+            Margin="0,16,0,0"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="No matching windows"
+            Visibility="Collapsed" />
+
         <ListView
             x:Name="WindowList"
+            Grid.Row="1"
             SelectionMode="Single"
             IsItemClickEnabled="True"
             ItemClick="WindowList_ItemClick">

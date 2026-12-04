@@ -20,11 +20,16 @@ Start `RadSwitch2.exe`. It runs in the background with an icon in the notificati
 | **Tab / Shift+Tab** (Alt held) | Moves the selection down / up (wraps around) |
 | **Arrow keys** | Move the selection |
 | **Release Alt** | Switches to the selected window (minimised windows are restored) |
+| **Type letters** (Alt can stay held) | Filters the list to windows whose title contains the text, ignoring case, and selects the first match |
+| **Backspace** | Deletes the last filter character |
 | **Enter** or **click** an item | Switches to that window |
-| **Esc**, or click elsewhere | Closes the list without switching |
+| **Esc** | Clears the filter if one is typed; otherwise closes the list without switching |
+| Click elsewhere | Closes the list without switching |
 | Tray icon → right-click → **Exit RadSwitch2** | Quits the app and gives Alt+Tab back to Windows |
 
 Windows are listed most recently used first. Hidden windows, tool windows and windows on other virtual desktops are left out.
+
+**Filtering:** for example, press Alt+Tab, keep holding Alt, type `stic`, and release Alt to switch to Sticky Notes. What you've typed appears in the bar at the top of the list. The window keeps its size while you type.
 
 **Minimized windows** are shown with a dimmed icon and title and a minimize mark (—) at the right of the row. Narrator reads them as "*title*, minimized". Windows moves a window to the bottom of the stacking order when it's minimized, so minimized windows tend to appear near the end of the list.
 
@@ -114,6 +119,7 @@ Then rebuild. The `.ico` is embedded through `RadSwitch2.rc`.
 
 ### How it works
 
+- **Filtering:** while the list is open, the keyboard hook turns key presses into characters with `ToUnicodeEx`, using the current keyboard layout and Shift/Caps Lock but ignoring Alt. It swallows those keys and adds the characters to the filter. A text box can't be used because Alt is normally still held, so Windows would treat each key as an Alt shortcut rather than typed text. Matching uses `FindNLSStringEx` (a case-insensitive "contains" following the user's locale rules).
 - **Intercepting Alt+Tab:** a `WH_KEYBOARD_LL` hook swallows Tab while Alt is held, so the Windows switcher never sees it. The hook only queues work onto the UI thread through the `DispatcherQueue`, because low-level hooks must return quickly. Simulated (injected) keystrokes are ignored.
 - **Choosing windows:** `EnumWindows` (which returns windows in most-recently-used order) filtered to visible, titled, unowned windows. Tool windows (unless marked as app windows), cloaked windows (other virtual desktops, suspended Store apps), the desktop and the taskbar are left out.
 - **Icons:**
