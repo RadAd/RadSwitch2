@@ -23,6 +23,21 @@ namespace
     constexpr int RowHeightDip = 44;
     constexpr int ChromeDip = 24;          // grid padding + list margins
     constexpr double MaxScreenFraction = 0.8;
+    constexpr UINT_PTR ShowListSubclassId = 0x5254;
+    constexpr wchar_t WindowTitle[] = L"RadSwitch2";
+
+    std::wstring ProcessFileName(DWORD pid)
+    {
+        wil::unique_handle process{ OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) };
+        if (!process)
+            return {};
+        wchar_t path[MAX_PATH * 2]{};
+        DWORD size = ARRAYSIZE(path);
+        if (!QueryFullProcessImageNameW(process.get(), 0, path, &size))
+            return {};
+        std::wstring full = path;
+        return full.substr(full.find_last_of(L'\\') + 1);
+    }
 }
 
 namespace winrt::RadSwitch2::implementation
@@ -47,6 +62,70 @@ namespace winrt::RadSwitch2::implementation
         m_hook.Install();
 
         m_tray = std::make_unique<TrayIcon>(m_hwnd, L"RadSwitch2 - Alt+Tab replacement", [this] { ExitApp(); });
+
+        // Lets a second "RadSwitch2.exe --show" ask this instance to open its list.
+        SetWindowSubclass(m_hwnd, &SwitcherWindow::WindowSubclassProc, ShowListSubclassId, reinterpret_cast<DWORD_PTR>(this));
+    }
+
+    UINT SwitcherWindow::ShowListMessage()
+    {
+        static UINT const message = RegisterWindowMessageW(L"RadSwitch2.ShowList");
+        return message;
+    }
+
+    LRESULT CALLBACK SwitcherWindow::WindowSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                                        UINT_PTR, DWORD_PTR refData)
+    {
+        if (msg == ShowListMessage())
+        {
+            reinterpret_cast<SwitcherWindow*>(refData)->ShowStickyList();
+            return 0;
+        }
+        return DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
+
+    void SwitcherWindow::ShowStickyList()
+    {
+        // Queue it so it also works when called during startup, before the window is fully set up.
+        m_dispatcher.TryEnqueue([this] { ShowSwitcher(false, true); });
+    }
+
+    bool SwitcherWindow::SignalRunningInstance()
+    {
+        // Find the running instance's (hidden) switcher window: titled "RadSwitch2" and owned by
+        // a process with the same executable name as this one.
+        wchar_t selfPath[MAX_PATH * 2]{};
+        GetModuleFileNameW(nullptr, selfPath, ARRAYSIZE(selfPath));
+        std::wstring selfName = selfPath;
+        selfName = selfName.substr(selfName.find_last_of(L'\\') + 1);
+
+        struct Search { std::wstring const* exeName; HWND found; } search{ &selfName, nullptr };
+        EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL
+        {
+            auto* s = reinterpret_cast<Search*>(lParam);
+            wchar_t title[64]{};
+            GetWindowTextW(hwnd, title, ARRAYSIZE(title));
+            if (wcscmp(title, WindowTitle) != 0)
+                return TRUE;
+
+            DWORD pid = 0;
+            GetWindowThreadProcessId(hwnd, &pid);
+            if (pid == GetCurrentProcessId() || _wcsicmp(ProcessFileName(pid).c_str(), s->exeName->c_str()) != 0)
+                return TRUE;
+
+            s->found = hwnd;
+            return FALSE;
+        }, reinterpret_cast<LPARAM>(&search));
+
+        if (!search.found)
+            return false;
+
+        // This process was just started by the user, so it may hand foreground rights to the other one.
+        DWORD pid = 0;
+        GetWindowThreadProcessId(search.found, &pid);
+        AllowSetForegroundWindow(pid);
+        PostMessageW(search.found, ShowListMessage(), 0, 0);
+        return true;
     }
 
     void SwitcherWindow::ConfigureAppWindow()
@@ -75,16 +154,26 @@ namespace winrt::RadSwitch2::implementation
         });
     }
 
-    void SwitcherWindow::ShowSwitcher(bool backward)
+    void SwitcherWindow::ShowSwitcher(bool backward, bool sticky)
     {
         if (m_visible)
         {
-            MoveSelection(backward ? -1 : 1);
+            if (!sticky)
+                MoveSelection(backward ? -1 : 1);
             return;
         }
 
-        // Stops the eventual Alt key-up from opening the menu bar of the app that had focus.
-        Win32::SendDummyKey();
+        if (sticky)
+        {
+            // No Alt key involved: let the hook handle Tab/arrows/Enter/Escape until the list closes.
+            m_hook.Active = true;
+            m_hook.Sticky = true;
+        }
+        else
+        {
+            // Stops the eventual Alt key-up from opening the menu bar of the app that had focus.
+            Win32::SendDummyKey();
+        }
 
         HWND foreground = GetForegroundWindow();
 
@@ -98,6 +187,7 @@ namespace winrt::RadSwitch2::implementation
         if (count == 0)
         {
             m_hook.Active = false;
+            m_hook.Sticky = false;
             return;
         }
 
@@ -157,6 +247,7 @@ namespace winrt::RadSwitch2::implementation
     void SwitcherWindow::HideSwitcher()
     {
         m_hook.Active = false;
+        m_hook.Sticky = false;
         if (!m_visible)
             return;
 
@@ -184,6 +275,7 @@ namespace winrt::RadSwitch2::implementation
     void SwitcherWindow::ExitApp()
     {
         m_exiting = true;
+        RemoveWindowSubclass(m_hwnd, &SwitcherWindow::WindowSubclassProc, ShowListSubclassId);
         m_hook.Uninstall();
         m_tray.reset();
         Application::Current().Exit();

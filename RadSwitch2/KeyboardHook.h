@@ -22,6 +22,10 @@ public:
     // True while the switcher is open and the hook is consuming navigation keys.
     bool Active = false;
 
+    // True when the list was opened without Alt held (e.g. via --show): plain Tab navigates
+    // and releasing Alt does not pick a window - only Enter, a click or Escape close it.
+    bool Sticky = false;
+
 private:
     static LRESULT CALLBACK HookProc(int nCode, WPARAM wParam, LPARAM lParam);
     bool HandleKey(DWORD vk, bool down, bool up, bool altDown);

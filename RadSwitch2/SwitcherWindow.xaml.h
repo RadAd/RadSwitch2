@@ -18,9 +18,19 @@ namespace winrt::RadSwitch2::implementation
         void WindowList_ItemClick(Windows::Foundation::IInspectable const& sender,
                                   Microsoft::UI::Xaml::Controls::ItemClickEventArgs const& e);
 
+        // Opens the list without Alt held (--show). It stays open until Enter, a click or Escape.
+        void ShowStickyList();
+
+        // Asks an already-running RadSwitch2 to open its list. Returns false if none was found.
+        static bool SignalRunningInstance();
+
     private:
+        static UINT ShowListMessage();
+        static LRESULT CALLBACK WindowSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                                   UINT_PTR id, DWORD_PTR refData);
+
         void ConfigureAppWindow();
-        void ShowSwitcher(bool backward);
+        void ShowSwitcher(bool backward, bool sticky = false);
         void PositionWindow(HWND foreground, uint32_t itemCount);
         void MoveSelection(int delta);
         void Commit();

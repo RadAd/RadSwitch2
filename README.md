@@ -1,0 +1,97 @@
+# RadSwitch2
+
+An Alt+Tab replacement for Windows 10/11, written in C++/WinRT with WinUI 3 (Windows App SDK).
+Instead of thumbnails, it shows open windows as a simple vertical list with each window's icon and title.
+
+## Using it
+
+Start `RadSwitch2.exe`. It runs in the background with an icon in the notification area (tray). No main window opens.
+
+| Key / action | What it does |
+| --- | --- |
+| **Alt+Tab** | Opens the list, centred on the monitor of the active window, with the previous window selected |
+| **Alt+Shift+Tab** | Opens the list with the last window selected |
+| **Tab / Shift+Tab** (Alt held) | Moves the selection down / up (wraps around) |
+| **Arrow keys** | Move the selection |
+| **Release Alt** | Switches to the selected window (minimised windows are restored) |
+| **Enter** or **click** an item | Switches to that window |
+| **Esc**, or click elsewhere | Closes the list without switching |
+| Tray icon → right-click → **Exit RadSwitch2** | Quits the app and gives Alt+Tab back to Windows |
+
+Windows are listed most recently used first. Hidden windows, tool windows and windows on other virtual desktops are left out.
+
+Only one copy runs at a time. Starting it again does nothing unless you use `--show` (see below).
+
+## Command-line options
+
+| Option | Description |
+| --- | --- |
+| `--show` (also `/show` or `-show`) | Opens the list immediately, without pressing Alt+Tab. It stays open until you press Enter, click an item, press Esc or click elsewhere. Tab, Shift+Tab and the arrow keys move the selection; Alt isn't needed. If RadSwitch2 is already running, the running copy opens its list and the new process exits. |
+
+`--show` is mainly for testing. In the **Debug** configuration the project passes it automatically, so pressing **F5** in Visual Studio opens the list straight away.
+
+## Building
+
+Requirements:
+
+- Visual Studio 2022 with the **Desktop development with C++** workload (MSVC v143 toolset)
+- Windows 10/11 SDK (10.0.22621 or later)
+
+Steps:
+
+1. Open `RadSwitch2.sln`.
+2. Pick a platform: **x64**, **x86** or **ARM64**.
+3. Build. Visual Studio restores the NuGet packages into `packages\` the first time. The first build takes several minutes because the C++/WinRT headers are generated then.
+
+The program is written to `<Platform>\<Configuration>\RadSwitch2\RadSwitch2.exe`, for example `x64\Debug\RadSwitch2\RadSwitch2.exe`.
+
+From a command line:
+
+```
+msbuild RadSwitch2.sln -t:restore -p:RestorePackagesConfig=true
+msbuild RadSwitch2.sln -p:Configuration=Release -p:Platform=x64
+```
+
+The app is **unpackaged** and **self-contained**: the Windows App SDK runtime is copied next to the `.exe`, so the output folder runs as-is on another PC. It needs no MSIX install and no runtime installer.
+
+### NuGet packages
+
+`RadSwitch2\packages.config` lists the packages the project uses:
+
+- **Microsoft.WindowsAppSDK.\*** (2.7.0): the individual Windows App SDK component packages (Base, Foundation, InteractiveExperiences, WinUI, DWrite, Runtime). They're listed separately because C++ projects that use `packages.config` don't pull in dependencies automatically. The AI, ML, Search and Widgets components aren't used, so they're left out.
+- **Microsoft.Windows.CppWinRT**: the C++/WinRT headers and build support.
+- **Microsoft.Windows.ImplementationLibrary**: WIL (RAII wrappers for handles and other Windows resources).
+- **Microsoft.Windows.SDK.BuildTools**, **Microsoft.Windows.SDK.BuildTools.MSIX** and **Microsoft.Web.WebView2**: required by the Windows App SDK packages.
+
+To update the Windows App SDK, change the version in `packages.config` *and* every matching path in `RadSwitch2.vcxproj`.
+
+## Source overview
+
+All source is in `RadSwitch2\`.
+
+| File | Purpose |
+| --- | --- |
+| `App.xaml(.h/.cpp)` | App startup: single-instance check, `--show` handling, creates the switcher window |
+| `SwitcherWindow.xaml(.h/.cpp/.idl)` | The list window: filling, sizing, positioning, selection and switching |
+| `WindowItem(.h/.cpp/.idl)` | The data shown for each list entry (title, icon, window handle) |
+| `KeyboardHook(.h/.cpp)` | Global low-level keyboard hook that intercepts Alt+Tab and the navigation keys |
+| `WindowEnumerator(.h/.cpp)` | Decides which windows belong in the list and loads their titles and icons |
+| `TrayIcon(.h/.cpp)` | Notification-area icon with the Exit menu |
+| `Win32Helpers(.h/.cpp)` | Window activation, the Alt menu-bar suppression keystroke, DPI helpers |
+| `app.manifest` | Per-monitor DPI awareness and the Windows 10/11 compatibility entry |
+
+### How it works
+
+- **Intercepting Alt+Tab:** a `WH_KEYBOARD_LL` hook swallows Tab while Alt is held, so the Windows switcher never sees it. The hook only queues work onto the UI thread through the `DispatcherQueue`, because low-level hooks must return quickly. Simulated (injected) keystrokes are ignored.
+- **Choosing windows:** `EnumWindows` (which returns windows in most-recently-used order) filtered to visible, titled, unowned windows. Tool windows (unless marked as app windows), cloaked windows (other virtual desktops, suspended Store apps), the desktop and the taskbar are left out.
+- **Icons:**
+  1. **Store (packaged) apps:** the app's ID (AppUserModelID) is looked up, and the Start-menu icon comes from the shell (`shell:AppsFolder\<AUMID>`). For apps hosted by `ApplicationFrameHost.exe`, such as Sticky Notes and Calculator, the ID comes from the real app process inside the frame window. These icons are cached per app.
+  2. **Desktop apps:** the window's own icon (`WM_GETICON`, then the window-class icon).
+  3. **Fallback:** the icon of the window's executable file.
+- **Switching:** the switcher activates itself while Alt is still held, which Windows allows. Being the foreground window, it can then bring the chosen window to the front. A harmless unassigned keystroke is sent when the list opens, so releasing Alt doesn't open the previous app's menu bar.
+
+## Known limitations
+
+- When a window running **as administrator** is in front, Windows doesn't pass key presses to a non-elevated app, so the normal Alt+Tab appears. Run RadSwitch2 as administrator if you need it to work over elevated windows.
+- The tray icon uses the standard Windows application icon because the project doesn't have its own icon yet.
+- When debugging, Visual Studio's Output window shows a `WinRT originate error - 0x80070002` from `Microsoft.ui.xaml.dll` at startup. It comes from WinUI calling the Windows `LimitedAccessFeatures` API, which can't find what it's looking for because the app isn't installed as a package. WinUI handles the error and it does no harm.

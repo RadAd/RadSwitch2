@@ -53,7 +53,7 @@ bool KeyboardHook::HandleKey(DWORD vk, bool down, bool up, bool altDown)
     switch (vk)
     {
     case VK_TAB:
-        if (down && altDown)
+        if (down && (altDown || (Active && Sticky)))
         {
             bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             if (!Active)
@@ -72,7 +72,7 @@ bool KeyboardHook::HandleKey(DWORD vk, bool down, bool up, bool altDown)
     case VK_MENU:
     case VK_LMENU:
     case VK_RMENU:
-        if (up && Active)
+        if (up && Active && !Sticky)
         {
             Active = false;
             invoke(OnCommit);
