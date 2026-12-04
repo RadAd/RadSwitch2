@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "App.xaml.h"
 #include "SwitcherWindow.xaml.h"
+#include "CrashLog.h"
 
 using namespace winrt;
 using namespace winrt::Microsoft::UI::Xaml;
@@ -9,20 +10,19 @@ namespace winrt::RadSwitch2::implementation
 {
     App::App()
     {
-#if defined _DEBUG && !defined DISABLE_XAML_GENERATED_BREAK_ON_UNHANDLED_EXCEPTION
+        // Any error WinUI reports as unhandled is logged to %LOCALAPPDATA%\RadSwitch2\crash.log and
+        // shown in a message box (or breaks into the debugger). The app then closes as before.
         UnhandledException([](IInspectable const&, UnhandledExceptionEventArgs const& e)
         {
+            auto errorMessage = e.Message();
+            CrashLog::Report(errorMessage, e.Exception());
             if (IsDebuggerPresent())
-            {
-                auto errorMessage = e.Message();
                 __debugbreak();
-            }
         });
-#endif
     }
 
-    // True if the command line contains --show (or /show, -show): open the list straight away.
-    static bool HasShowSwitch()
+    // True if the command line contains the given switch, as --name, -name or /name.
+    static bool HasSwitch(wchar_t const* name)
     {
         int argc = 0;
         wil::unique_hlocal_ptr<LPWSTR> argv{ CommandLineToArgvW(GetCommandLineW(), &argc) };
@@ -31,7 +31,7 @@ namespace winrt::RadSwitch2::implementation
             std::wstring_view arg = argv.get()[i];
             while (!arg.empty() && (arg.front() == L'-' || arg.front() == L'/'))
                 arg.remove_prefix(1);
-            if (_wcsicmp(std::wstring(arg).c_str(), L"show") == 0)
+            if (_wcsicmp(std::wstring(arg).c_str(), name) == 0)
                 return true;
         }
         return false;
@@ -39,7 +39,11 @@ namespace winrt::RadSwitch2::implementation
 
     void App::OnLaunched(LaunchActivatedEventArgs const&)
     {
-        bool showList = HasShowSwitch();
+        // --test-crash: fail on purpose to check that crash logging works on this PC.
+        if (HasSwitch(L"test-crash"))
+            throw hresult_error(E_FAIL, L"Test crash requested with --test-crash.");
+
+        bool showList = HasSwitch(L"show");
 
         // Only one instance should own the Alt+Tab keyboard hook.
         m_singleInstanceMutex.reset(CreateMutexW(nullptr, TRUE, L"Local\\RadSwitch2.SingleInstance"));

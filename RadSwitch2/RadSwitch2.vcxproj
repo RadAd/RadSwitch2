@@ -141,6 +141,7 @@
     <ClInclude Include="WindowEnumerator.h" />
     <ClInclude Include="TrayIcon.h" />
     <ClInclude Include="Win32Helpers.h" />
+    <ClInclude Include="CrashLog.h" />
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>
@@ -167,6 +168,7 @@
     <ClCompile Include="WindowEnumerator.cpp" />
     <ClCompile Include="TrayIcon.cpp" />
     <ClCompile Include="Win32Helpers.cpp" />
+    <ClCompile Include="CrashLog.cpp" />
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
   </ItemGroup>
   <ItemGroup>

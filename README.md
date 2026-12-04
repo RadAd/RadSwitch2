@@ -41,7 +41,30 @@ Only one copy runs at a time. Starting it again does nothing unless you use `--s
 | --- | --- |
 | `--show` (also `/show` or `-show`) | Opens the list immediately, without pressing Alt+Tab. It stays open until you press Enter, click an item, press Esc or click elsewhere. Tab, Shift+Tab and the arrow keys move the selection; Alt isn't needed. If RadSwitch2 is already running, the running copy opens its list and the new process exits. |
 
+| `--test-crash` | Fails on purpose at startup, to check that crash logging (below) works on a PC. |
+
 `--show` is mainly for testing. In the **Debug** configuration the project passes it automatically, so pressing **F5** in Visual Studio opens the list straight away.
+
+## Crash log
+
+If RadSwitch2 hits an unexpected error, it adds a report to:
+
+```
+%LOCALAPPDATA%\RadSwitch2\crash.log
+```
+
+and shows a message box with the error and the log's location before closing. Each report records:
+- the time, error message and HRESULT;
+- the exe path, build type and compile time, and the command line;
+- the Windows version;
+- the Windows App SDK version the app was built with and the runtime version it's using;
+- where `Microsoft.UI.Xaml.dll` was loaded from: the app folder for self-contained builds, the shared runtime for `ReleaseShared`.
+
+This is the first thing to look at when it fails on another PC. Run `RadSwitch2.exe --test-crash` to check that logging works there.
+
+- When a debugger is attached, it breaks into the debugger instead of showing the message box. The report is still written.
+- Set the environment variable `RADSWITCH2_NO_CRASH_DIALOG=1` to skip the message box, for example in automated tests.
+- Some failures can't be caught: Windows ends the process before the app can react. For example, when the Windows App Runtime can't be loaded at all, the runtime's own download prompt or error appears instead.
 
 ## Building
 
@@ -121,6 +144,7 @@ All source is in `RadSwitch2\`.
 | `KeyboardHook(.h/.cpp)` | Global low-level keyboard hook that intercepts Alt+Tab and the navigation keys |
 | `WindowEnumerator(.h/.cpp)` | Decides which windows belong in the list and loads their titles and icons |
 | `TrayIcon(.h/.cpp)` | Notification-area icon with the Exit menu |
+| `CrashLog(.h/.cpp)` | Writes unhandled-error reports to `crash.log` and shows the error message box |
 | `Win32Helpers(.h/.cpp)` | Window activation, the Alt menu-bar suppression keystroke, DPI helpers |
 | `app.manifest` | Per-monitor DPI awareness and the Windows 10/11 compatibility entry |
 | `RadSwitch2.rc`, `resource.h` | Embeds the application icon in the `.exe` |
