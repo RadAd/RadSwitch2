@@ -45,6 +45,7 @@ Start `RadSwitch2.exe`. It runs in the background with an icon in the notificati
 | **Enter** or **click** an item | Switches to that window |
 | **Esc** | Clears the filter if one is typed; otherwise closes the list without switching |
 | Click elsewhere | Closes the list without switching |
+| Tray icon → right-click → **About RadSwitch2...** | Shows the version, platform and a link to the project page |
 | Tray icon → right-click → **Exit RadSwitch2** | Quits the app and gives Alt+Tab back to Windows |
 
 Windows are listed most recently used first. Hidden windows, tool windows and windows on other virtual desktops are left out.
@@ -76,7 +77,7 @@ If RadSwitch2 hits an unexpected error, it adds a report to:
 
 and shows a message box with the error and the log's location before closing. Each report records:
 - the time, error message and HRESULT;
-- the exe path, build type and compile time, and the command line;
+- the exe path, version, build type and compile time, and the command line;
 - the Windows version;
 - the Windows App SDK version the app was built with and the runtime version it's using;
 - where `Microsoft.UI.Xaml.dll` was loaded from: the app folder for self-contained builds, the shared runtime for `ReleaseShared`.
@@ -115,7 +116,7 @@ x86 and ARM64 work the same way. The x86 zips are in `Release\dist` and `Release
 
 Everything in the zip is inside a `RadSwitch2\` folder, so extracting it always gives a complete folder. **Copy that whole folder**; the exe alone won't run. The layout files (`App.xbf`, `SwitcherWindow.xbf`) and the resource index (`RadSwitch2.pri`) must sit next to `RadSwitch2.exe`. Without them it fails with "Cannot locate resource from 'ms-appx:///SwitcherWindow.xaml'".
 
-**Release** and **ReleaseShared** builds also create an installer from the same files: `dist\RadSwitch2-<platform>-setup.exe` for Release, and `dist\RadSwitch2-<platform>-framework-setup.exe` for ReleaseShared. If you update the Windows App SDK version, update `RuntimeMajor`, `RuntimeMinor` and `RuntimeVersion` in the script to match. This uses [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later (`winget install JRSoftware.InnoSetup`), with the script in `Installer\RadSwitch2.iss`. The build looks for `ISCC.exe` in Inno Setup's usual per-user and all-users install folders, or uses the `ISCC` environment variable if you set it. If Inno Setup isn't installed, the build shows a warning and skips the installer. To set the version shown in Apps & features, build with `-p:InstallerVersion=1.2.3` (default `1.0.0`).
+**Release** and **ReleaseShared** builds also create an installer from the same files: `dist\RadSwitch2-<platform>-setup.exe` for Release, and `dist\RadSwitch2-<platform>-framework-setup.exe` for ReleaseShared. If you update the Windows App SDK version, update `RuntimeMajor`, `RuntimeMinor` and `RuntimeVersion` in the script to match. This uses [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later (`winget install JRSoftware.InnoSetup`), with the script in `Installer\RadSwitch2.iss`. The build looks for `ISCC.exe` in Inno Setup's usual per-user and all-users install folders, or uses the `ISCC` environment variable if you set it. If Inno Setup isn't installed, the build shows a warning and skips the installer. The installer takes its version from the built exe (see [Versioning](#versioning)).
 
 The zip leaves out debug symbols (`.pdb`), linker leftovers (`.exp`, `.lib`, `.ilk`), RadSwitch2's `.winmd`, the WebView2 files (not used) and the icon file (it's embedded in the exe). The files that went into the zip are also left in `dist\stage\RadSwitch2\`. This step is the `CreateDistZip` target in `RadSwitch2.vcxproj`.
 
@@ -159,6 +160,10 @@ Each artifact is the build's distribution zip, uploaded as-is with `actions/uplo
 
 NuGet packages are cached between runs, keyed on `RadSwitch2/packages.config`. The jobs run independently, so one failing platform doesn't cancel the others. To download a build, open the workflow run on the **Actions** tab and scroll to **Artifacts**.
 
+### Versioning
+
+The version is set in one place: `RADSWITCH2_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `RadSwitch2\version.h`. It is built into the exe's version resource (Explorer → Properties → Details) and shown in the About box and the crash log. The installer reads `ProductVersion` back from the built exe and uses it as the version shown in **Apps & features**, so the installer and the app always match. To override it when compiling the installer by hand, pass `/DAppVersion=1.2.3` to `ISCC.exe`.
+
 ### NuGet packages
 
 `RadSwitch2\packages.config` lists the packages the project uses:
@@ -181,11 +186,12 @@ All source is in `RadSwitch2\`.
 | `WindowItem(.h/.cpp/.idl)` | The data shown for each list entry (title, icon, window handle) |
 | `KeyboardHook(.h/.cpp)` | Global low-level keyboard hook that intercepts Alt+Tab and the navigation keys |
 | `WindowEnumerator(.h/.cpp)` | Decides which windows belong in the list and loads their titles and icons |
-| `TrayIcon(.h/.cpp)` | Notification-area icon with the Exit menu |
+| `TrayIcon(.h/.cpp)` | Notification-area icon with the About box and Exit menu |
 | `CrashLog(.h/.cpp)` | Writes unhandled-error reports to `crash.log` and shows the error message box |
 | `Win32Helpers(.h/.cpp)` | Window activation, the Alt menu-bar suppression keystroke, DPI helpers |
-| `app.manifest` | Per-monitor DPI awareness and the Windows 10/11 compatibility entry |
-| `RadSwitch2.rc`, `resource.h` | Embeds the application icon in the `.exe` |
+| `app.manifest` | Per-monitor DPI awareness, Common Controls 6 (for the About box) and the Windows 10/11 compatibility entry |
+| `RadSwitch2.rc`, `resource.h` | Embeds the application icon and version information in the `.exe` |
+| `version.h` | The application version (see [Versioning](#versioning)) |
 | `Assets\RadSwitch2.ico` | The app icon (16 to 256 px), used for the `.exe` and the tray icon |
 | `..\Installer\RadSwitch2.iss` | Inno Setup script for the installer: startup option, launch-after-install option, Start menu shortcut, uninstaller |
 | `Assets\make-icon.ps1` | Script that generates `RadSwitch2.ico`. Edit the colours or layout in it and re-run it to change the icon |

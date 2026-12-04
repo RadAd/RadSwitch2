@@ -14,7 +14,7 @@
 ;   Platform   - x64, x86 or ARM64: picks the allowed architectures, runtime download and output name
 ;   Framework  - 1 for the framework-dependent (ReleaseShared) build, 0 (default) for self-contained
 ;   OutputDir  - where the setup .exe is written
-;   AppVersion - version shown in Apps & features
+;   AppVersion - version shown in Apps & features (default: the ProductVersion of SourceDir\RadSwitch2.exe)
 
 #ifndef SourceDir
   #error SourceDir must be defined, e.g. /DSourceDir=..\x64\Release\dist\stage\RadSwitch2
@@ -28,12 +28,19 @@
 #ifndef OutputDir
   #define OutputDir "."
 #endif
-#ifndef AppVersion
-  #define AppVersion "1.0.0"
-#endif
-
 #define AppName "RadSwitch2"
 #define AppExe  "RadSwitch2.exe"
+
+; The version comes from the exe's version resource (RadSwitch2\version.h), so it is set in one place.
+#if !FileExists(SourceDir + "\" + AppExe)
+  #error RadSwitch2.exe not found in SourceDir
+#endif
+#ifndef AppVersion
+  #define AppVersion GetStringFileInfo(SourceDir + "\" + AppExe, "ProductVersion")
+#endif
+#if AppVersion == ""
+  #error RadSwitch2.exe has no ProductVersion in its version resource
+#endif
 
 #if Framework == "1"
   #define Variant "framework"
@@ -72,6 +79,10 @@ AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=RadAd
 AppPublisherURL=https://github.com/RadAd/RadSwitch2
+; Version resource of the setup .exe itself.
+VersionInfoVersion={#GetVersionNumbersString(SourceDir + "\" + AppExe)}
+VersionInfoProductVersion={#AppVersion}
+VersionInfoDescription={#AppName} Setup
 AppSupportURL=https://github.com/RadAd/RadSwitch2/issues
 
 ; Per-user install by default (no admin prompt); the user can choose "all users" instead.

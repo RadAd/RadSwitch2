@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "CrashLog.h"
+#include "version.h"
 
 #include <ShlObj_core.h>
 #include <winrt/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.h>
@@ -105,7 +106,7 @@ namespace CrashLog
                 Format(L"==== %04u-%02u-%02u %02u:%02u:%02u ====\r\n", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond) +
                 L"Error:             " + text + L"\r\n" +
                 Format(L"HRESULT:           0x%08X\r\n", hr) +
-                L"App:               " + ModulePath(nullptr) + L" (" + buildType + L" build, compiled " + _CRT_WIDE(__DATE__) L" " _CRT_WIDE(__TIME__) + L")\r\n" +
+                L"App:               " + ModulePath(nullptr) + L" (version " RADSWITCH2_VERSION_WSTRING L", " + buildType + L" build, compiled " + _CRT_WIDE(__DATE__) L" " _CRT_WIDE(__TIME__) + L")\r\n" +
                 L"Command line:      " + GetCommandLineW() + L"\r\n" +
                 L"Windows:           " + WindowsVersion() + L"\r\n" +
                 L"Windows App SDK:   " + WindowsAppSdkInfo() + L"\r\n" +

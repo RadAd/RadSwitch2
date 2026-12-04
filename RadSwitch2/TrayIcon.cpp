@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "TrayIcon.h"
 #include "resource.h"
+#include "version.h"
 
 namespace
 {
@@ -8,6 +9,8 @@ namespace
     constexpr UINT IconId = 1;
     constexpr UINT_PTR SubclassId = 0x5253; // "RS"
     constexpr UINT ExitCommand = 1;
+    constexpr UINT AboutCommand = 2;
+    constexpr wchar_t ProjectUrl[] = L"https://github.com/RadAd/RadSwitch2";
 }
 
 TrayIcon::TrayIcon(HWND hwnd, std::wstring tooltip, std::function<void()> onExit)
@@ -26,6 +29,15 @@ TrayIcon::TrayIcon(HWND hwnd, std::wstring tooltip, std::function<void()> onExit
 
 TrayIcon::~TrayIcon()
 {
+    // Exiting (from the menu or the installer) while the About box is open: close it, and tell
+    // ShowAbout, still running further up the stack, not to touch this object when it returns.
+    if (m_about)
+    {
+        m_about->owner = nullptr;
+        if (m_about->hwnd)
+            PostMessageW(m_about->hwnd, TDM_CLICK_BUTTON, IDOK, 0);
+    }
+
     auto data = CreateData();
     Shell_NotifyIconW(NIM_DELETE, &data);
     RemoveWindowSubclass(m_hwnd, &TrayIcon::SubclassProc, SubclassId);
@@ -72,6 +84,8 @@ LRESULT CALLBACK TrayIcon::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
 void TrayIcon::ShowMenu()
 {
     wil::unique_hmenu menu{ CreatePopupMenu() };
+    AppendMenuW(menu.get(), MF_STRING | (m_about ? MF_GRAYED : 0), AboutCommand, L"About RadSwitch2...");
+    AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu.get(), MF_STRING, ExitCommand, L"Exit RadSwitch2");
 
     POINT pt{};
@@ -82,6 +96,60 @@ void TrayIcon::ShowMenu()
                                                 pt.x, pt.y, 0, m_hwnd, nullptr));
     menu.reset();
 
-    if (cmd == ExitCommand && m_onExit)
+    if (cmd == AboutCommand)
+        ShowAbout();
+    else if (cmd == ExitCommand && m_onExit)
         m_onExit();
+}
+
+void TrayIcon::ShowAbout()
+{
+    // The dialog is modal but the tray icon still gets clicks, so only allow one at a time.
+    if (m_about)
+        return;
+    // Kept alive by this frame even if this TrayIcon is destroyed while the dialog is open.
+    auto about = std::make_shared<AboutState>();
+    about->owner = this;
+    m_about = about;
+
+#if defined(_M_ARM64)
+    constexpr wchar_t arch[] = L"ARM64";
+#elif defined(_M_X64)
+    constexpr wchar_t arch[] = L"x64";
+#else
+    constexpr wchar_t arch[] = L"x86";
+#endif
+    std::wstring content = std::wstring(L"Version ") + RADSWITCH2_VERSION_WSTRING + L" (" + arch + L")\n\n"
+        L"An Alt+Tab replacement for Windows 10/11.\n\n"
+        L"<a href=\"" + ProjectUrl + L"\">" + ProjectUrl + L"</a>";
+
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    // No owner: the switcher window is hidden, and an unowned dialog gets its own taskbar button.
+    config.hInstance = GetModuleHandleW(nullptr);
+    config.dwFlags = TDF_ENABLE_HYPERLINKS | TDF_ALLOW_DIALOG_CANCELLATION;
+    config.dwCommonButtons = TDCBF_OK_BUTTON;
+    config.pszWindowTitle = L"About RadSwitch2";
+    config.pszMainIcon = MAKEINTRESOURCEW(IDI_APPICON);
+    config.pszMainInstruction = L"RadSwitch2";
+    config.pszContent = content.c_str();
+    config.lpCallbackData = reinterpret_cast<LONG_PTR>(about.get());
+    config.pfCallback = [](HWND hwnd, UINT msg, WPARAM, LPARAM lParam, LONG_PTR refData) -> HRESULT
+    {
+        auto* state = reinterpret_cast<AboutState*>(refData);
+        if (msg == TDN_CREATED)
+        {
+            state->hwnd = hwnd;
+            SetForegroundWindow(hwnd);
+        }
+        else if (msg == TDN_DESTROYED)
+            state->hwnd = nullptr;
+        else if (msg == TDN_HYPERLINK_CLICKED)
+            ShellExecuteW(hwnd, L"open", reinterpret_cast<LPCWSTR>(lParam), nullptr, nullptr, SW_SHOWNORMAL);
+        return S_OK;
+    };
+    TaskDialogIndirect(&config, nullptr, nullptr, nullptr);
+
+    if (about->owner)
+        about->owner->m_about.reset();
 }

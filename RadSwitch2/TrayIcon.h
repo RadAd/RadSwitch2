@@ -1,6 +1,6 @@
 #pragma once
 
-// Notification-area icon with an "Exit" menu, so the background app can be closed.
+// Notification-area icon with an "About" box and an "Exit" menu, so the background app can be closed.
 // Messages are received by subclassing the (hidden) switcher window.
 class TrayIcon
 {
@@ -15,6 +15,7 @@ private:
                                          UINT_PTR id, DWORD_PTR refData);
     void AddIcon();
     void ShowMenu();
+    void ShowAbout();
     NOTIFYICONDATAW CreateData() const;
 
     HWND m_hwnd;
@@ -22,4 +23,12 @@ private:
     std::wstring m_tooltip;
     std::function<void()> m_onExit;
     UINT m_taskbarCreatedMessage;
+
+    // The open About box, if any.
+    struct AboutState
+    {
+        TrayIcon* owner = nullptr; // cleared if this TrayIcon is destroyed while the dialog is open
+        HWND hwnd = nullptr;
+    };
+    std::shared_ptr<AboutState> m_about;
 };

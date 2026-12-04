@@ -143,6 +143,7 @@
     <ClInclude Include="Win32Helpers.h" />
     <ClInclude Include="CrashLog.h" />
     <ClInclude Include="resource.h" />
+    <ClInclude Include="version.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="RadSwitch2.rc" />
@@ -241,13 +242,12 @@
     <PropertyGroup>
       <IsccExe>%(IsccCandidate.Identity)</IsccExe>
       <InstallerScript>$(MSBuildProjectDirectory)\..\Installer\RadSwitch2.iss</InstallerScript>
-      <InstallerVersion Condition="'$(InstallerVersion)'==''">1.0.0</InstallerVersion>
       <InstallerFramework>0</InstallerFramework>
       <InstallerFramework Condition="'$(Configuration)'=='ReleaseShared'">1</InstallerFramework>
     </PropertyGroup>
     <Warning Condition="'$(IsccExe)'==''" Text="Inno Setup (ISCC.exe) not found, so the installer was not built. Install it (winget install JRSoftware.InnoSetup) or set the ISCC environment variable to ISCC.exe." />
     <Exec Condition="'$(IsccExe)'!=''"
-          Command="&quot;$(IsccExe)&quot; /Q &quot;/DSourceDir=$(DistStageDir.TrimEnd('\'))&quot; &quot;/DPlatform=$(DistPlatform)&quot; &quot;/DFramework=$(InstallerFramework)&quot; &quot;/DOutputDir=$(DistDir.TrimEnd('\'))&quot; &quot;/DAppVersion=$(InstallerVersion)&quot; &quot;$(InstallerScript)&quot;" />
+          Command="&quot;$(IsccExe)&quot; /Q &quot;/DSourceDir=$(DistStageDir.TrimEnd('\'))&quot; &quot;/DPlatform=$(DistPlatform)&quot; &quot;/DFramework=$(InstallerFramework)&quot; &quot;/DOutputDir=$(DistDir.TrimEnd('\'))&quot; &quot;$(InstallerScript)&quot;" />
     <Message Condition="'$(IsccExe)'!=''" Importance="high" Text="$(MSBuildProjectName) -> $(DistDir)$(DistName)-setup.exe" />
   </Target>
 
