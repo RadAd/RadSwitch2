@@ -26,6 +26,8 @@ Start `RadSwitch2.exe`. It runs in the background with an icon in the notificati
 
 Windows are listed most recently used first. Hidden windows, tool windows and windows on other virtual desktops are left out.
 
+**Minimized windows** are shown with a dimmed icon and title and a minimize mark (—) at the right of the row. Narrator reads them as "*title*, minimized". Windows moves a window to the bottom of the stacking order when it's minimized, so minimized windows tend to appear near the end of the list.
+
 Only one copy runs at a time. Starting it again does nothing unless you use `--show` (see below).
 
 ## Command-line options

@@ -1,11 +1,21 @@
 namespace RadSwitch2
 {
     // One top-level window in the switcher list.
+    // IStringable provides the name Narrator reads for the list item.
     [default_interface]
-    runtimeclass WindowItem
+    runtimeclass WindowItem : Windows.Foundation.IStringable
     {
         String Title{ get; };
         Microsoft.UI.Xaml.Media.ImageSource Icon{ get; };
         Int64 Handle{ get; };
+
+        // True if the window was minimized when the list opened.
+        Boolean IsMinimized{ get; };
+
+        // Opacity for the row's icon and title: dimmed for minimized windows.
+        Double ContentOpacity{ get; };
+
+        // Visibility of the minimize glyph at the right of the row.
+        Microsoft.UI.Xaml.Visibility MinimizedGlyphVisibility{ get; };
     }
 }

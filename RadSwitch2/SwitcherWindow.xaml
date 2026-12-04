@@ -28,18 +28,31 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <!-- Minimized windows: icon and title dimmed, plus a minimize glyph on the right. -->
                         <Image
                             Width="24"
                             Height="24"
                             VerticalAlignment="Center"
+                            Opacity="{x:Bind ContentOpacity}"
                             Source="{x:Bind Icon}" />
                         <TextBlock
                             Grid.Column="1"
                             VerticalAlignment="Center"
+                            Opacity="{x:Bind ContentOpacity}"
                             Text="{x:Bind Title}"
                             TextTrimming="CharacterEllipsis"
                             ToolTipService.ToolTip="{x:Bind Title}" />
+                        <FontIcon
+                            Grid.Column="2"
+                            VerticalAlignment="Center"
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="&#xE921;"
+                            ToolTipService.ToolTip="Minimized"
+                            Visibility="{x:Bind MinimizedGlyphVisibility}" />
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>

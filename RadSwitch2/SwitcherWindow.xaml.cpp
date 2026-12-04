@@ -180,7 +180,8 @@ namespace winrt::RadSwitch2::implementation
         m_items.Clear();
         for (HWND hwnd : WindowEnumerator::GetSwitchableWindows(m_hwnd))
         {
-            m_items.Append(make<WindowItem>(hwnd, WindowEnumerator::GetTitle(hwnd), WindowEnumerator::GetIcon(hwnd)));
+            m_items.Append(make<WindowItem>(hwnd, WindowEnumerator::GetTitle(hwnd), WindowEnumerator::GetIcon(hwnd),
+                                            IsIconic(hwnd) != FALSE));
         }
 
         uint32_t count = m_items.Size();
