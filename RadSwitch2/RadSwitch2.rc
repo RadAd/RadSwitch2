@@ -1,0 +1,5 @@
+#include "resource.h"
+
+// Application icon: used for the .exe in Explorer and for the tray icon.
+// Regenerate with Assets\make-icon.ps1.
+IDI_APPICON ICON "Assets\\RadSwitch2.ico"

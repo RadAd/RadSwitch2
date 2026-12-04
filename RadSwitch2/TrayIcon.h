@@ -18,6 +18,7 @@ private:
     NOTIFYICONDATAW CreateData() const;
 
     HWND m_hwnd;
+    wil::unique_hicon m_icon;
     std::wstring m_tooltip;
     std::function<void()> m_onExit;
     UINT m_taskbarCreatedMessage;

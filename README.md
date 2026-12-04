@@ -79,6 +79,19 @@ All source is in `RadSwitch2\`.
 | `TrayIcon(.h/.cpp)` | Notification-area icon with the Exit menu |
 | `Win32Helpers(.h/.cpp)` | Window activation, the Alt menu-bar suppression keystroke, DPI helpers |
 | `app.manifest` | Per-monitor DPI awareness and the Windows 10/11 compatibility entry |
+| `RadSwitch2.rc`, `resource.h` | Embeds the application icon in the `.exe` |
+| `Assets\RadSwitch2.ico` | The app icon (16 to 256 px), used for the `.exe` and the tray icon |
+| `Assets\make-icon.ps1` | Script that generates `RadSwitch2.ico`. Edit the colours or layout in it and re-run it to change the icon |
+
+### The icon
+
+The icon is a blue rounded square showing a window list, with the middle row highlighted as the selected window. It's drawn by `Assets\make-icon.ps1` rather than in an image editor. Sizes from 40 px up are scaled from one design. 16, 20, 24 and 32 px have hand-placed pixel layouts so they stay sharp in the tray and in Explorer. To regenerate it:
+
+```
+powershell -ExecutionPolicy Bypass -File RadSwitch2\Assets\make-icon.ps1
+```
+
+Then rebuild. The `.ico` is embedded through `RadSwitch2.rc`.
 
 ### How it works
 
@@ -93,5 +106,4 @@ All source is in `RadSwitch2\`.
 ## Known limitations
 
 - When a window running **as administrator** is in front, Windows doesn't pass key presses to a non-elevated app, so the normal Alt+Tab appears. Run RadSwitch2 as administrator if you need it to work over elevated windows.
-- The tray icon uses the standard Windows application icon because the project doesn't have its own icon yet.
 - When debugging, Visual Studio's Output window shows a `WinRT originate error - 0x80070002` from `Microsoft.ui.xaml.dll` at startup. It comes from WinUI calling the Windows `LimitedAccessFeatures` API, which can't find what it's looking for because the app isn't installed as a package. WinUI handles the error and it does no harm.

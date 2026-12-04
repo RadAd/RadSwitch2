@@ -131,6 +131,14 @@
     <ClInclude Include="WindowEnumerator.h" />
     <ClInclude Include="TrayIcon.h" />
     <ClInclude Include="Win32Helpers.h" />
+    <ClInclude Include="resource.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="RadSwitch2.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Assets\RadSwitch2.ico" />
+    <None Include="Assets\make-icon.ps1" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">

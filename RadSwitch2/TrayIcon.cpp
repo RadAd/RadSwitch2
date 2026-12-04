@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "TrayIcon.h"
+#include "resource.h"
 
 namespace
 {
@@ -11,6 +12,10 @@ namespace
 
 TrayIcon::TrayIcon(HWND hwnd, std::wstring tooltip, std::function<void()> onExit)
     : m_hwnd(hwnd),
+      // The app icon at the system's small-icon size (16 px at 100% scaling), so Windows
+      // picks the hand-drawn 16/20/24/32 px image rather than shrinking a big one.
+      m_icon(static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
+                                           GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR))),
       m_tooltip(std::move(tooltip)),
       m_onExit(std::move(onExit)),
       m_taskbarCreatedMessage(RegisterWindowMessageW(L"TaskbarCreated"))
@@ -40,7 +45,7 @@ void TrayIcon::AddIcon()
     auto data = CreateData();
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = TrayCallbackMessage;
-    data.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    data.hIcon = m_icon ? m_icon.get() : LoadIconW(nullptr, IDI_APPLICATION);
     wcsncpy_s(data.szTip, m_tooltip.c_str(), _TRUNCATE);
     Shell_NotifyIconW(NIM_ADD, &data);
 }

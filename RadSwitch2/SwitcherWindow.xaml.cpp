@@ -61,7 +61,7 @@ namespace winrt::RadSwitch2::implementation
         m_hook.OnCancel = [this] { m_dispatcher.TryEnqueue([this] { HideSwitcher(); }); };
         m_hook.Install();
 
-        m_tray = std::make_unique<TrayIcon>(m_hwnd, L"RadSwitch2 - Alt+Tab replacement", [this] { ExitApp(); });
+        m_tray = std::make_unique<TrayIcon>(m_hwnd, L"RadSwitch2", [this] { ExitApp(); });
 
         // Lets a second "RadSwitch2.exe --show" ask this instance to open its list.
         SetWindowSubclass(m_hwnd, &SwitcherWindow::WindowSubclassProc, ShowListSubclassId, reinterpret_cast<DWORD_PTR>(this));
