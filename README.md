@@ -23,7 +23,7 @@ There are two installers per platform:
 | Installer | Size | Windows App Runtime |
 | --- | --- | --- |
 | `RadSwitch2-<platform>-setup.exe` | ~13 MB | Included (self-contained) |
-| `RadSwitch2-<platform>-framework-setup.exe` | ~2.5 MB | Uses the shared Windows App Runtime 2.7+. If it isn't installed, setup adds a ticked **"Download and install the Windows App Runtime 2.7"** option. It downloads Microsoft's runtime installer (about 60 MB, pinned to version 2.7.0) and runs it quietly before installing RadSwitch2. If you untick it, RadSwitch2 offers the download when it first starts. |
+| `RadSwitch2-<platform>-framework-setup.exe` | ~2.5 MB | Uses the shared Windows App Runtime 2.7+. If it isn't installed, setup adds a ticked **"Download and install the Windows App Runtime 2.7"** option. It downloads Microsoft's runtime installer (about 120 MB, pinned to version 2.7.0) and runs it quietly before installing RadSwitch2. If you untick it, RadSwitch2 offers the download when it first starts. |
 
 Both install the same app, with its own copy of the Visual C++ runtime, so the Visual C++ Redistributable isn't needed. Installing one replaces the other; when switching between them, setup first silently uninstalls the other so its files don't remain.
 

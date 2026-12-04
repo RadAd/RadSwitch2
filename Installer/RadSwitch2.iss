@@ -125,7 +125,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "startup"; Description: "Start {#AppName} when I sign in to Windows"; GroupDescription: "Startup:"
 #if Framework == "1"
 ; Only shown when a suitable Windows App Runtime isn't installed.
-Name: "runtime"; Description: "Download and install the Windows App Runtime {#RuntimeMajorMinor} (required, about 60 MB from Microsoft)"; \
+Name: "runtime"; Description: "Download and install the Windows App Runtime {#RuntimeMajorMinor} (required, about 120 MB from Microsoft)"; \
     GroupDescription: "Required component:"; Check: RuntimeMissing
 #endif
 
@@ -196,22 +196,40 @@ const
   RuntimeNotInstalled = 1;
   RuntimeUnknown = 2;
 
-// Whether the Windows App Runtime {#RuntimeMajorMinor} is installed for this user and architecture: both its
-// framework package ({#RuntimePackage}) and the package that lets unpackaged apps such as {#AppName} use it
-// (Microsoft.WinAppRuntime.DDLM.*), at version {#RuntimeMinVersion} or later within the same major version.
-// Microsoft's runtime installer always installs both. Asks PowerShell, as Get-AppxPackage is the reliable way
-// to list packages; the 64-bit one on 64-bit Windows, since Get-AppxPackage doesn't work in the 32-bit one.
+// Whether Windows itself can add the runtime to an unpackaged app (Dynamic Dependencies, in Windows 11 24H2,
+// build 26100, and later). The bootstrapper (Microsoft.WindowsAppRuntime.Bootstrap.dll) then uses that and doesn't
+// need the DDLM package. It checks for kernelbase.dll's TryCreatePackageDependency2 export, which arrived in
+// that build (see MddWin11.h and IsWindowsVersion.h in the Windows App SDK source).
+function OsHasDynamicDependencies: Boolean;
+var
+  Version: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Version);
+  Result := Version.Build >= 26100;
+end;
+
+// Whether the Windows App Runtime {#RuntimeMajorMinor} is installed for this user and architecture: its framework
+// package ({#RuntimePackage}) and, before Windows 11 24H2, the package that lets unpackaged apps such as
+// {#AppName} use it (Microsoft.WinAppRuntime.DDLM.*), at version {#RuntimeMinVersion} or later within the same
+// major version. (Microsoft's runtime installer always installs both.) Asks PowerShell, as Get-AppxPackage is the
+// reliable way to list packages; the 64-bit one on 64-bit Windows, since Get-AppxPackage doesn't work in the 32-bit one.
 function CheckRuntime: Integer;
 var
-  Script: String;
+  Script, NeedDdlm: String;
   ResultCode: Integer;
 begin
+  if OsHasDynamicDependencies then
+    NeedDdlm := '$false'
+  else
+    NeedDdlm := '$true';
   Script :=
     'try { ' +
       '$min = [version]''{#RuntimeMinVersion}''; ' +
       '$found = { param($name) [bool](Get-AppxPackage -Name $name | Where-Object { ' +
         '$v = [version]$_.Version; $_.Architecture -eq ''{#RuntimeArch}'' -and $v.Major -eq $min.Major -and $v -ge $min }) }; ' +
-      'if ((& $found ''{#RuntimePackage}'') -and (& $found ''Microsoft.WinAppRuntime.DDLM.*'')) { exit 10 } else { exit 11 } ' +
+      'if (-not (& $found ''{#RuntimePackage}'')) { exit 11 }; ' +
+      'if (' + NeedDdlm + ' -and -not (& $found ''Microsoft.WinAppRuntime.DDLM.*'')) { exit 11 }; ' +
+      'exit 10 ' +
     '} catch { exit 12 }';
   // Distinct exit codes, so a PowerShell that fails to start or run isn't taken as "not installed".
   if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
@@ -224,7 +242,7 @@ begin
     Result := RuntimeNotInstalled
   else
     Result := RuntimeUnknown;
-  Log(Format('Windows App Runtime {#RuntimeMajorMinor} >= {#RuntimeMinVersion} ({#RuntimeArch}) check: %d (0 installed, 1 missing, 2 unknown)', [Result]));
+  Log(Format('Windows App Runtime {#RuntimeMajorMinor} >= {#RuntimeMinVersion} ({#RuntimeArch}) check, DDLM needed: %s: %d (0 installed, 1 missing, 2 unknown)', [NeedDdlm, Result]));
 end;
 
 // The Check for the "runtime" task. Checked once, as Setup evaluates it several times. When it can't be
