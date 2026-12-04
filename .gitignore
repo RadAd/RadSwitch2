@@ -362,3 +362,5 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Distribution zips and installers (see CreateDistZip and CreateInstaller in RadSwitch2.vcxproj)
+/dist/

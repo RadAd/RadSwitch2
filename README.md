@@ -105,20 +105,20 @@ The program is written to `<Platform>\<Configuration>\RadSwitch2\RadSwitch2.exe`
 
 ### Distribution zip
 
-**Release** and **ReleaseShared** builds also create a zip of just the files needed to run, in a `dist` folder next to the build output:
+**Release** and **ReleaseShared** builds also create a zip of just the files needed to run, in the `dist` folder at the root of the repository:
 
 | Build | Zip |
 | --- | --- |
-| Release x64 | `x64\Release\dist\RadSwitch2-x64.zip` (self-contained) |
-| ReleaseShared x64 | `x64\ReleaseShared\dist\RadSwitch2-x64-framework.zip` (needs the Windows App Runtime 2.7+) |
+| Release x64 | `dist\RadSwitch2-x64.zip` (self-contained) |
+| ReleaseShared x64 | `dist\RadSwitch2-x64-framework.zip` (needs the Windows App Runtime 2.7+) |
 
-x86 and ARM64 work the same way. The x86 zips are in `Release\dist` and `ReleaseShared\dist`.
+x86 and ARM64 work the same way (`RadSwitch2-x86.zip`, `RadSwitch2-ARM64-framework.zip` and so on). Each platform and configuration has its own file name, so they all share `dist`.
 
 Everything in the zip is inside a `RadSwitch2\` folder, so extracting it always gives a complete folder. **Copy that whole folder**; the exe alone won't run. The layout files (`App.xbf`, `SwitcherWindow.xbf`) and the resource index (`RadSwitch2.pri`) must sit next to `RadSwitch2.exe`. Without them it fails with "Cannot locate resource from 'ms-appx:///SwitcherWindow.xaml'".
 
 **Release** and **ReleaseShared** builds also create an installer from the same files: `dist\RadSwitch2-<platform>-setup.exe` for Release, and `dist\RadSwitch2-<platform>-framework-setup.exe` for ReleaseShared. For the framework-dependent installer, the build reads the Windows App Runtime version to check for and download from the Windows App SDK's `WindowsAppSDK-VersionInfo.h` (`RuntimeVersionHeader` in `RadSwitch2.vcxproj`). This uses [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later (`winget install JRSoftware.InnoSetup`), with the script in `Installer\RadSwitch2.iss`. The build looks for `ISCC.exe` in Inno Setup's usual per-user and all-users install folders, or uses the `ISCC` environment variable if you set it. If Inno Setup isn't installed, the build shows a warning and skips the installer. The installer takes its version from the built exe (see [Versioning](#versioning)).
 
-The zip and the installer leave out debug symbols (`.pdb`), linker leftovers (`.exp`, `.lib`, `.ilk`), RadSwitch2's `.winmd`, the icon file (it's embedded in the exe), WebView2 and the map control's page, and the parts of the Windows App SDK for features RadSwitch2 doesn't use: text editing (`WinUIEdit.dll`), the date/time pickers (`Microsoft.UI.Xaml.Phone.dll` and its translations), the XAML designer, app restart, push notifications, and in the self-contained build the runtime bootstrapper. They're listed in `DistExclude`; if a change starts using one of those features, take its files off the list (and out of `[InstallDelete]` in the installer). The files that went into the zip are also left in `dist\stage\RadSwitch2\`. This step is the `CreateDistZip` target in `RadSwitch2.vcxproj`. Both include the Visual C++ runtime DLLs (`msvcp140.dll`, `vcruntime140*.dll`), copied from Visual Studio by the `CopyVCRuntime` target, so the Visual C++ Redistributable isn't needed.
+The zip and the installer leave out debug symbols (`.pdb`), linker leftovers (`.exp`, `.lib`, `.ilk`), RadSwitch2's `.winmd`, the icon file (it's embedded in the exe), WebView2 and the map control's page, and the parts of the Windows App SDK for features RadSwitch2 doesn't use: text editing (`WinUIEdit.dll`), the date/time pickers (`Microsoft.UI.Xaml.Phone.dll` and its translations), the XAML designer, app restart, push notifications, and in the self-contained build the runtime bootstrapper. They're listed in `DistExclude`; if a change starts using one of those features, take its files off the list (and out of `[InstallDelete]` in the installer). The files that went into the zip are also left in `stage\RadSwitch2\` in the build's intermediate folder, for example `RadSwitch2\x64\Release\stage\RadSwitch2\`. This step is the `CreateDistZip` target in `RadSwitch2.vcxproj`. Both include the Visual C++ runtime DLLs (`msvcp140.dll`, `vcruntime140*.dll`), copied from Visual Studio by the `CopyVCRuntime` target, so the Visual C++ Redistributable isn't needed.
 
 From a command line:
 

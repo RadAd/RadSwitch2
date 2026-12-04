@@ -192,9 +192,10 @@
 
   <!--
     Distribution zip: after a Release or ReleaseShared build, copies just the files needed to run into
-    <OutDir>\..\dist\stage\RadSwitch2\ and zips that folder to <OutDir>\..\dist\<name>.zip, e.g.
-      x64\Release\dist\RadSwitch2-x64.zip                    (self-contained)
-      x64\ReleaseShared\dist\RadSwitch2-x64-framework.zip    (needs the Windows App Runtime)
+    <IntDir>\stage\RadSwitch2\ and zips that folder into the dist\ folder at the root of the repository, e.g.
+      dist\RadSwitch2-x64.zip              (Release: self-contained)
+      dist\RadSwitch2-x64-framework.zip    (ReleaseShared: needs the Windows App Runtime)
+    Every platform and configuration has its own name, so they all share dist\.
     Everything is inside a RadSwitch2\ folder, so extracting always gives a complete folder.
   -->
   <PropertyGroup>
@@ -224,8 +225,9 @@
 
   <Target Name="CreateDistZip" AfterTargets="Build" Condition="'$(Configuration)'!='Debug'">
     <PropertyGroup>
-      <DistDir>$([System.IO.Path]::GetFullPath('$(OutDir)..\dist\'))</DistDir>
-      <DistStageRoot>$(DistDir)stage\</DistStageRoot>
+      <DistDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\dist\'))</DistDir>
+      <!-- Per build (in the intermediate folder), so builds sharing dist\ don't overwrite each other's files. -->
+      <DistStageRoot>$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntDir)'))stage\'))</DistStageRoot>
       <DistStageDir>$(DistStageRoot)RadSwitch2\</DistStageDir>
       <DistZip>$(DistDir)$(DistName).zip</DistZip>
     </PropertyGroup>
@@ -265,13 +267,14 @@
     <RemoveDir Directories="$(DistStageRoot)" />
     <Copy SourceFiles="@(DistFile)" DestinationFiles="@(DistFile->'$(DistStageDir)%(RecursiveDir)%(Filename)%(Extension)')" />
     <Error Condition="!Exists('$(DistStageDir)$(TargetName).exe')" Text="Distribution staging failed: $(TargetName).exe was not copied." />
+    <MakeDir Directories="$(DistDir)" />
     <ZipDirectory SourceDirectory="$(DistStageRoot)" DestinationFile="$(DistZip)" Overwrite="true" />
     <Message Importance="high" Text="$(MSBuildProjectName) -> $(DistZip)" />
   </Target>
 
   <!--
     Installer: after a Release or ReleaseShared build, compiles Installer\RadSwitch2.iss with Inno Setup into
-    <OutDir>\..\dist\<zip name>-setup.exe, from the same staged files as the zip:
+    dist\<zip name>-setup.exe, from the same staged files as the zip:
       Release:       RadSwitch2-<platform>-setup.exe            (self-contained)
       ReleaseShared: RadSwitch2-<platform>-framework-setup.exe  (offers to install the Windows App Runtime)
     Inno Setup is found via the ISCC environment variable or its usual per-user / all-users install folders.

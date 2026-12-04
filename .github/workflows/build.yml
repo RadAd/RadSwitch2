@@ -57,16 +57,14 @@ jobs:
           -p:Platform=${{ matrix.platform }}
           -m -nologo -v:minimal
 
-      # The build zips the files needed to run into <output>\..\dist\<artifact>.zip
-      # (see CreateDistZip in RadSwitch2.vcxproj). x86 builds as "Win32", whose output folder
-      # has no platform prefix.
+      # The build writes the zip and the installer to dist\ at the repository root
+      # (see CreateDistZip and CreateInstaller in RadSwitch2.vcxproj).
       - name: Locate distribution zip
         id: output
         if: matrix.artifact != ''
         shell: pwsh
         run: |
-          $config = '${{ matrix.configuration }}'
-          $dist = if ('${{ matrix.platform }}' -eq 'x86') { "$config/dist" } else { '${{ matrix.platform }}' + "/$config/dist" }
+          $dist = 'dist'
           $zip = "$dist/${{ matrix.artifact }}.zip"
           if (-not (Test-Path $zip)) { throw "$zip was not created" }
           "zip=$zip" >> $env:GITHUB_OUTPUT

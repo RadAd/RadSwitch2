@@ -7,21 +7,22 @@
 ;
 ; Normally built automatically after a Release / ReleaseShared build (see CreateInstaller in RadSwitch2.vcxproj).
 ; To build by hand:
-;   ISCC.exe Installer\RadSwitch2.iss /DSourceDir=<folder with RadSwitch2.exe> /DPlatform=x64 /DOutputDir=<folder>
+;   ISCC.exe Installer\RadSwitch2.iss /DSourceDir=<folder with RadSwitch2.exe> /DPlatform=x64
 ; and for the framework-dependent variant also /DFramework=1 and the Runtime* defines described below.
 ;
 ; Defines (all can be overridden with /D on the ISCC command line):
-;   SourceDir  - the staged app folder (dist\stage\RadSwitch2 of a Release or ReleaseShared build)
+;   SourceDir  - the staged app folder (RadSwitch2\<Platform>\<Configuration>\stage\RadSwitch2 after a Release or
+;                ReleaseShared build; x86 builds have no <Platform> folder)
 ;   Platform   - x64, x86 or ARM64: picks the allowed architectures, runtime download and output name
 ;   Framework  - 1 for the framework-dependent (ReleaseShared) build, 0 (default) for self-contained
-;   OutputDir  - where the setup .exe is written
+;   OutputDir  - where the setup .exe is written (default: dist\ at the root of the repository)
 ;   AppVersion - version shown in Apps & features (default: the ProductVersion of SourceDir\RadSwitch2.exe)
 
 #if Ver < EncodeVer(6, 3, 0)
   #error Inno Setup 6.3 or later is needed (for the x64compatible architecture identifier).
 #endif
 #ifndef SourceDir
-  #error SourceDir must be defined, e.g. /DSourceDir=..\x64\Release\dist\stage\RadSwitch2
+  #error SourceDir must be defined, e.g. /DSourceDir=<repository>\RadSwitch2\x64\Release\stage\RadSwitch2
 #endif
 #ifndef Platform
   #define Platform "x64"
@@ -30,7 +31,7 @@
   #define Framework "0"
 #endif
 #ifndef OutputDir
-  #define OutputDir "."
+  #define OutputDir "..\dist"
 #endif
 #define AppName "RadSwitch2"
 #define AppExe  "RadSwitch2.exe"
