@@ -1,5 +1,11 @@
 # RadSwitch2
 
+[![Build](https://github.com/RadAd/RadSwitch2/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/RadAd/RadSwitch2/actions/workflows/build.yml)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)
+![Architectures](https://img.shields.io/badge/arch-x64%20%7C%20x86%20%7C%20ARM64-555555)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
+![WinUI 3](https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%202.7-5B7CFA)
+
 An Alt+Tab replacement for Windows 10/11, written in C++/WinRT with WinUI 3 (Windows App SDK).
 Instead of thumbnails, it shows open windows as a simple vertical list with each window's icon and title.
 
