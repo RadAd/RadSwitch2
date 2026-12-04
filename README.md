@@ -65,16 +65,36 @@ msbuild RadSwitch2.sln -t:restore -p:RestorePackagesConfig=true
 msbuild RadSwitch2.sln -p:Configuration=Release -p:Platform=x64
 ```
 
-The app is **unpackaged** and **self-contained**: the Windows App SDK runtime is copied next to the `.exe`, so the output folder runs as-is on another PC. It needs no MSIX install and no runtime installer.
+The app is **unpackaged**: it runs straight from the build folder, with no MSIX install.
+
+### Self-contained vs. shared runtime
+
+There are two kinds of build. They come from separate builds because the setting changes the startup code compiled into the exe.
+
+| Configuration | Windows App SDK runtime | Output size | Needs on the target PC |
+| --- | --- | --- | --- |
+| `Debug`, `Release` | **Self-contained**: the runtime DLLs are copied next to the `.exe` | ~60 MB | Nothing |
+| `ReleaseShared` | **Framework-dependent**: uses the shared Windows App Runtime installed on the PC | a few MB | Windows App Runtime **2.7 or a later 2.x** |
+
+The `ReleaseShared` build finds the installed runtime at startup. If no suitable version is installed, it shows a prompt offering to download it. The runtime is shared by all apps that use it and is updated independently of RadSwitch2. Users can install it with Microsoft's Windows App Runtime installer (from the Windows App SDK downloads page), and many PCs already have it.
+
+Pick **ReleaseShared** in Visual Studio's configuration drop-down, or from a command line:
+
+```
+msbuild RadSwitch2.sln -p:Configuration=ReleaseShared -p:Platform=x64
+```
 
 ### Continuous integration (GitHub Actions)
 
 `.github/workflows/build.yml` builds the solution on GitHub's hosted `windows-2022` runner, which has Visual Studio 2022 and the C++ tools. It runs on every push and pull request, and on demand from the repository's **Actions** tab (**Build** → **Run workflow**).
 
-| Job | What it does |
+| Job | Artifact |
 | --- | --- |
-| Release, x64 / x86 / ARM64 | Builds, then uploads the program folder (without `.pdb` debug files) as an artifact named `RadSwitch2-<platform>` |
-| Debug, x64 | Builds only, to check the Debug configuration still compiles |
+| Release, x64 / x86 / ARM64 | `RadSwitch2-<platform>`: self-contained, runs anywhere (~60 MB) |
+| ReleaseShared, x64 / x86 / ARM64 | `RadSwitch2-<platform>-framework`: needs the Windows App Runtime 2.7+ (a few MB) |
+| Debug, x64 | None; builds only, to check the Debug configuration still compiles |
+
+Artifacts contain the program folder without the `.pdb` debug files.
 
 NuGet packages are cached between runs, keyed on `RadSwitch2/packages.config`. The jobs run independently, so one failing platform doesn't cancel the others. To download a build, open the workflow run on the **Actions** tab and scroll to **Artifacts**.
 

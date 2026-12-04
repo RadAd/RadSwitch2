@@ -17,10 +17,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { configuration: Release, platform: x64 }
-          - { configuration: Release, platform: x86 }
-          - { configuration: Release, platform: ARM64 }
-          - { configuration: Debug,   platform: x64 }
+          # Self-contained: Windows App SDK runtime DLLs included (~60 MB), runs anywhere.
+          - { configuration: Release,       platform: x64,   artifact: RadSwitch2-x64 }
+          - { configuration: Release,       platform: x86,   artifact: RadSwitch2-x86 }
+          - { configuration: Release,       platform: ARM64, artifact: RadSwitch2-ARM64 }
+          # Framework-dependent: a few MB, needs the Windows App Runtime 2.7+ installed.
+          - { configuration: ReleaseShared, platform: x64,   artifact: RadSwitch2-x64-framework }
+          - { configuration: ReleaseShared, platform: x86,   artifact: RadSwitch2-x86-framework }
+          - { configuration: ReleaseShared, platform: ARM64, artifact: RadSwitch2-ARM64-framework }
+          # Debug: build only, to check it still compiles.
+          - { configuration: Debug,         platform: x64,   artifact: '' }
 
     steps:
       - name: Check out
@@ -48,18 +54,19 @@ jobs:
       # x86 builds as MSBuild's "Win32" platform, whose output folder has no platform prefix.
       - name: Locate output
         id: output
-        if: matrix.configuration == 'Release'
+        if: matrix.artifact != ''
         shell: pwsh
         run: |
-          $dir = if ('${{ matrix.platform }}' -eq 'x86') { 'Release/RadSwitch2' } else { '${{ matrix.platform }}/Release/RadSwitch2' }
+          $config = '${{ matrix.configuration }}'
+          $dir = if ('${{ matrix.platform }}' -eq 'x86') { "$config/RadSwitch2" } else { '${{ matrix.platform }}' + "/$config/RadSwitch2" }
           if (-not (Test-Path "$dir/RadSwitch2.exe")) { throw "RadSwitch2.exe not found in $dir" }
           "dir=$dir" >> $env:GITHUB_OUTPUT
 
       - name: Upload build
-        if: matrix.configuration == 'Release'
+        if: matrix.artifact != ''
         uses: actions/upload-artifact@v4
         with:
-          name: RadSwitch2-${{ matrix.platform }}
+          name: ${{ matrix.artifact }}
           path: |
             ${{ steps.output.outputs.dir }}
             !${{ steps.output.outputs.dir }}/**/*.pdb
