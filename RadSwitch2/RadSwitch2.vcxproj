@@ -227,7 +227,7 @@
     <PropertyGroup>
       <DistDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\dist\'))</DistDir>
       <!-- Per build (in the intermediate folder), so builds sharing dist\ don't overwrite each other's files. -->
-      <DistStageRoot>$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntDir)'))stage\'))</DistStageRoot>
+      <DistStageRoot>$([System.IO.Path]::GetFullPath('$([MSBuild]::EnsureTrailingSlash('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntDir)'))'))stage\'))</DistStageRoot>
       <DistStageDir>$(DistStageRoot)RadSwitch2\</DistStageDir>
       <DistZip>$(DistDir)$(DistName).zip</DistZip>
     </PropertyGroup>
