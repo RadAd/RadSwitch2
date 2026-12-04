@@ -10,7 +10,6 @@
   <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.Runtime.2.7.0\build\native\Microsoft.WindowsAppSDK.Runtime.props" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.Runtime.2.7.0\build\native\Microsoft.WindowsAppSDK.Runtime.props')" />
   <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.InteractiveExperiences.2.7.0\build\native\Microsoft.WindowsAppSDK.InteractiveExperiences.props" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.InteractiveExperiences.2.7.0\build\native\Microsoft.WindowsAppSDK.InteractiveExperiences.props')" />
   <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.Foundation.2.7.0\build\native\Microsoft.WindowsAppSDK.Foundation.props" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.Foundation.2.7.0\build\native\Microsoft.WindowsAppSDK.Foundation.props')" />
-  <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.DWrite.2.7.0\build\Microsoft.WindowsAppSDK.DWrite.props" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.DWrite.2.7.0\build\Microsoft.WindowsAppSDK.DWrite.props')" />
   <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.WinUI.2.7.0\build\native\Microsoft.WindowsAppSDK.WinUI.props" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.WinUI.2.7.0\build\native\Microsoft.WindowsAppSDK.WinUI.props')" />
 
   <PropertyGroup Label="Globals">
@@ -187,7 +186,6 @@
     <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.Runtime.2.7.0\build\native\Microsoft.WindowsAppSDK.Runtime.targets" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.Runtime.2.7.0\build\native\Microsoft.WindowsAppSDK.Runtime.targets')" />
     <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.InteractiveExperiences.2.7.0\build\native\Microsoft.WindowsAppSDK.InteractiveExperiences.targets" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.InteractiveExperiences.2.7.0\build\native\Microsoft.WindowsAppSDK.InteractiveExperiences.targets')" />
     <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.Foundation.2.7.0\build\native\Microsoft.WindowsAppSDK.Foundation.targets" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.Foundation.2.7.0\build\native\Microsoft.WindowsAppSDK.Foundation.targets')" />
-    <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.DWrite.2.7.0\build\Microsoft.WindowsAppSDK.DWrite.targets" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.DWrite.2.7.0\build\Microsoft.WindowsAppSDK.DWrite.targets')" />
     <Import Project="$(PkgDir)Microsoft.WindowsAppSDK.WinUI.2.7.0\build\native\Microsoft.WindowsAppSDK.WinUI.targets" Condition="Exists('$(PkgDir)Microsoft.WindowsAppSDK.WinUI.2.7.0\build\native\Microsoft.WindowsAppSDK.WinUI.targets')" />
     <Import Project="$(PkgDir)Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets" Condition="Exists('$(PkgDir)Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets')" />
   </ImportGroup>
@@ -205,6 +203,25 @@
     <DistName>RadSwitch2-$(DistPlatform)</DistName>
     <DistName Condition="'$(Configuration)'=='ReleaseShared'">RadSwitch2-$(DistPlatform)-framework</DistName>
   </PropertyGroup>
+  <!--
+    Visual C++ runtime: RadSwitch2.exe uses msvcp140.dll, vcruntime140.dll and (except x86) vcruntime140_1.dll.
+    Release and ReleaseShared builds copy them from Visual Studio's redist folder next to the exe, so it runs
+    without the Visual C++ Redistributable installed; Microsoft allows this "app-local" copy. The Windows App SDK
+    DLLs only use the Universal C Runtime, which is part of Windows.
+  -->
+  <Target Name="CopyVCRuntime" AfterTargets="Build" BeforeTargets="CreateDistZip" Condition="'$(Configuration)'!='Debug'">
+    <PropertyGroup>
+      <_VCRedistPlatformDir>$(VCToolsRedistInstallDir)$(PlatformTarget)</_VCRedistPlatformDir>
+    </PropertyGroup>
+    <ItemGroup Condition="Exists('$(_VCRedistPlatformDir)')">
+      <_VCRuntimeFolder Include="$([System.IO.Directory]::GetDirectories('$(_VCRedistPlatformDir)', 'Microsoft.VC*.CRT'))" />
+      <_VCRuntimeDll Include="%(_VCRuntimeFolder.Identity)\msvcp140.dll;%(_VCRuntimeFolder.Identity)\vcruntime140.dll;%(_VCRuntimeFolder.Identity)\vcruntime140_1.dll" />
+      <_VCRuntimeDll Remove="@(_VCRuntimeDll)" Condition="!Exists('%(Identity)')" />
+    </ItemGroup>
+    <Error Condition="'@(_VCRuntimeDll)'==''" Text="The Visual C++ runtime wasn't found under $(_VCRedistPlatformDir)." />
+    <Copy SourceFiles="@(_VCRuntimeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
   <Target Name="CreateDistZip" AfterTargets="Build" Condition="'$(Configuration)'!='Debug'">
     <PropertyGroup>
       <DistDir>$([System.IO.Path]::GetFullPath('$(OutDir)..\dist\'))</DistDir>
@@ -224,6 +241,8 @@
           Bootstrap.dll                  finding the shared runtime: only the ReleaseShared build uses it
           RestartAgent.exe               AppInstance.Restart
           push notifications             PushNotifications.winmd, PushNotificationsLongRunningTask.ProxyStub.dll
+          metadata (.winmd) of SDK APIs  app and badge notifications, background tasks, app lifecycle, media capture,
+                                         file pickers, power, OAuth, access control, deployment, storage, system
       If a change starts using one of these, take it off this list (and out of [InstallDelete] in the installer).
     -->
     <PropertyGroup>
@@ -231,7 +250,12 @@
         $(OutDir)**\*.pdb;$(OutDir)**\*.exp;$(OutDir)**\*.lib;$(OutDir)**\*.ilk;$(OutDir)$(TargetName).winmd;$(OutDir)Assets\RadSwitch2.ico;
         $(OutDir)Microsoft.Web.WebView2.Core.*;$(OutDir)Microsoft.UI.Xaml\Assets\map.html;
         $(OutDir)WinUIEdit.dll;$(OutDir)Microsoft.UI.Xaml.Phone.dll;$(OutDir)**\Microsoft.UI.Xaml.Phone.dll.mui;$(OutDir)Microsoft.UI.Designer.dll;
-        $(OutDir)RestartAgent.exe;$(OutDir)Microsoft.Windows.PushNotifications.winmd;$(OutDir)PushNotificationsLongRunningTask.ProxyStub.dll
+        $(OutDir)RestartAgent.exe;$(OutDir)Microsoft.Windows.PushNotifications.winmd;$(OutDir)PushNotificationsLongRunningTask.ProxyStub.dll;
+        $(OutDir)Microsoft.Windows.AppNotifications.winmd;$(OutDir)Microsoft.Windows.AppNotifications.Builder.winmd;$(OutDir)Microsoft.Windows.BadgeNotifications.winmd;
+        $(OutDir)Microsoft.Windows.ApplicationModel.Background.winmd;$(OutDir)Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.winmd;
+        $(OutDir)Microsoft.Windows.AppLifecycle.winmd;$(OutDir)Microsoft.Windows.Media.Capture.winmd;$(OutDir)Microsoft.Windows.Storage.Pickers.winmd;
+        $(OutDir)Microsoft.Windows.System.Power.winmd;$(OutDir)Microsoft.Security.Authentication.OAuth.winmd;$(OutDir)Microsoft.Windows.Security.AccessControl.winmd;
+        $(OutDir)Microsoft.Windows.Management.Deployment.winmd;$(OutDir)Microsoft.Windows.Storage.winmd;$(OutDir)Microsoft.Windows.System.winmd
       </DistExclude>
       <DistExclude Condition="'$(Configuration)'!='ReleaseShared'">$(DistExclude);$(OutDir)Microsoft.WindowsAppRuntime.Bootstrap.dll</DistExclude>
     </PropertyGroup>

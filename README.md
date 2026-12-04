@@ -22,10 +22,10 @@ There are two installers per platform:
 
 | Installer | Size | Windows App Runtime |
 | --- | --- | --- |
-| `RadSwitch2-<platform>-setup.exe` | ~14 MB | Included (self-contained) |
-| `RadSwitch2-<platform>-framework-setup.exe` | ~2 MB | Uses the shared Windows App Runtime 2.7+. If it isn't installed, setup adds a ticked **"Download and install the Windows App Runtime 2.7"** option. It downloads Microsoft's runtime installer (about 60 MB, pinned to version 2.7.0) and runs it quietly before installing RadSwitch2. If you untick it, RadSwitch2 offers the download when it first starts. |
+| `RadSwitch2-<platform>-setup.exe` | ~13 MB | Included (self-contained) |
+| `RadSwitch2-<platform>-framework-setup.exe` | ~2.5 MB | Uses the shared Windows App Runtime 2.7+. If it isn't installed, setup adds a ticked **"Download and install the Windows App Runtime 2.7"** option. It downloads Microsoft's runtime installer (about 60 MB, pinned to version 2.7.0) and runs it quietly before installing RadSwitch2. If you untick it, RadSwitch2 offers the download when it first starts. |
 
-Both install the same app. Installing one replaces the other; when switching between them, setup first silently uninstalls the other so its files don't remain.
+Both install the same app, with its own copy of the Visual C++ runtime, so the Visual C++ Redistributable isn't needed. Installing one replaces the other; when switching between them, setup first silently uninstalls the other so its files don't remain.
 
 Alternatively, use one of the zips (see [Distribution zip](#distribution-zip)): extract the `RadSwitch2` folder anywhere and run `RadSwitch2.exe`.
 
@@ -118,7 +118,7 @@ Everything in the zip is inside a `RadSwitch2\` folder, so extracting it always 
 
 **Release** and **ReleaseShared** builds also create an installer from the same files: `dist\RadSwitch2-<platform>-setup.exe` for Release, and `dist\RadSwitch2-<platform>-framework-setup.exe` for ReleaseShared. For the framework-dependent installer, the build reads the Windows App Runtime version to check for and download from the Windows App SDK's `WindowsAppSDK-VersionInfo.h` (`RuntimeVersionHeader` in `RadSwitch2.vcxproj`). This uses [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later (`winget install JRSoftware.InnoSetup`), with the script in `Installer\RadSwitch2.iss`. The build looks for `ISCC.exe` in Inno Setup's usual per-user and all-users install folders, or uses the `ISCC` environment variable if you set it. If Inno Setup isn't installed, the build shows a warning and skips the installer. The installer takes its version from the built exe (see [Versioning](#versioning)).
 
-The zip and the installer leave out debug symbols (`.pdb`), linker leftovers (`.exp`, `.lib`, `.ilk`), RadSwitch2's `.winmd`, the icon file (it's embedded in the exe), WebView2 and the map control's page, and the parts of the Windows App SDK for features RadSwitch2 doesn't use: text editing (`WinUIEdit.dll`), the date/time pickers (`Microsoft.UI.Xaml.Phone.dll` and its translations), the XAML designer, app restart, push notifications, and in the self-contained build the runtime bootstrapper. They're listed in `DistExclude`; if a change starts using one of those features, take its files off the list (and out of `[InstallDelete]` in the installer). The files that went into the zip are also left in `dist\stage\RadSwitch2\`. This step is the `CreateDistZip` target in `RadSwitch2.vcxproj`.
+The zip and the installer leave out debug symbols (`.pdb`), linker leftovers (`.exp`, `.lib`, `.ilk`), RadSwitch2's `.winmd`, the icon file (it's embedded in the exe), WebView2 and the map control's page, and the parts of the Windows App SDK for features RadSwitch2 doesn't use: text editing (`WinUIEdit.dll`), the date/time pickers (`Microsoft.UI.Xaml.Phone.dll` and its translations), the XAML designer, app restart, push notifications, and in the self-contained build the runtime bootstrapper. They're listed in `DistExclude`; if a change starts using one of those features, take its files off the list (and out of `[InstallDelete]` in the installer). The files that went into the zip are also left in `dist\stage\RadSwitch2\`. This step is the `CreateDistZip` target in `RadSwitch2.vcxproj`. Both include the Visual C++ runtime DLLs (`msvcp140.dll`, `vcruntime140*.dll`), copied from Visual Studio by the `CopyVCRuntime` target, so the Visual C++ Redistributable isn't needed.
 
 From a command line:
 
@@ -152,8 +152,8 @@ msbuild RadSwitch2.sln -p:Configuration=ReleaseShared -p:Platform=x64
 
 | Job | Artifact |
 | --- | --- |
-| Release, x64 / x86 / ARM64 | `RadSwitch2-<platform>.zip`: self-contained, runs anywhere (~20 MB); and `RadSwitch2-<platform>-setup.exe`: the installer |
-| ReleaseShared, x64 / x86 / ARM64 | `RadSwitch2-<platform>-framework.zip`: needs the Windows App Runtime 2.7+ (~0.3 MB); and `RadSwitch2-<platform>-framework-setup.exe`: the installer, which offers to install the runtime |
+| Release, x64 / x86 / ARM64 | `RadSwitch2-<platform>.zip`: self-contained, runs anywhere (~19 MB); and `RadSwitch2-<platform>-setup.exe`: the installer |
+| ReleaseShared, x64 / x86 / ARM64 | `RadSwitch2-<platform>-framework.zip`: needs the Windows App Runtime 2.7+ (~0.5 MB); and `RadSwitch2-<platform>-framework-setup.exe`: the installer, which offers to install the runtime |
 | Debug, x64 | None; builds only, to check the Debug configuration still compiles |
 
 Each artifact is the build's distribution zip, uploaded as-is with `actions/upload-artifact@v7` and `archive: false`, so the download is the zip itself rather than a zip inside a zip.
@@ -168,7 +168,7 @@ The version is set in one place: `RADSWITCH2_VERSION_MAJOR`, `_MINOR` and `_PATC
 
 `RadSwitch2\packages.config` lists the packages the project uses:
 
-- **Microsoft.WindowsAppSDK.\*** (2.7.0): the individual Windows App SDK component packages (Base, Foundation, InteractiveExperiences, WinUI, DWrite, Runtime). They're listed separately because C++ projects that use `packages.config` don't pull in dependencies automatically. The AI, ML, Search and Widgets components aren't used, so they're left out.
+- **Microsoft.WindowsAppSDK.\*** (2.7.0): the individual Windows App SDK component packages (Base, Foundation, InteractiveExperiences, WinUI, Runtime). They're listed separately because C++ projects that use `packages.config` don't pull in dependencies automatically. The AI, ML, Search, Widgets and DWrite (DWriteCore) components aren't used, so they're left out.
 - **Microsoft.Windows.CppWinRT**: the C++/WinRT headers and build support.
 - **Microsoft.Windows.ImplementationLibrary**: WIL (RAII wrappers for handles and other Windows resources).
 - **Microsoft.Windows.SDK.BuildTools**, **Microsoft.Windows.SDK.BuildTools.MSIX** and **Microsoft.Web.WebView2**: required by the Windows App SDK packages.
