@@ -190,6 +190,38 @@
     <Import Project="$(PkgDir)Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets" Condition="Exists('$(PkgDir)Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets')" />
   </ImportGroup>
 
+  <!--
+    Distribution zip: after a Release or ReleaseShared build, copies just the files needed to run into
+    <OutDir>\..\dist\stage\RadSwitch2\ and zips that folder to <OutDir>\..\dist\<name>.zip, e.g.
+      x64\Release\dist\RadSwitch2-x64.zip                    (self-contained)
+      x64\ReleaseShared\dist\RadSwitch2-x64-framework.zip    (needs the Windows App Runtime)
+    Everything is inside a RadSwitch2\ folder, so extracting always gives a complete folder.
+  -->
+  <PropertyGroup>
+    <DistPlatform Condition="'$(Platform)'=='Win32'">x86</DistPlatform>
+    <DistPlatform Condition="'$(Platform)'!='Win32'">$(Platform)</DistPlatform>
+    <DistName>RadSwitch2-$(DistPlatform)</DistName>
+    <DistName Condition="'$(Configuration)'=='ReleaseShared'">RadSwitch2-$(DistPlatform)-framework</DistName>
+  </PropertyGroup>
+  <Target Name="CreateDistZip" AfterTargets="Build" Condition="'$(Configuration)'!='Debug'">
+    <PropertyGroup>
+      <DistDir>$([System.IO.Path]::GetFullPath('$(OutDir)..\dist\'))</DistDir>
+      <DistStageRoot>$(DistDir)stage\</DistStageRoot>
+      <DistStageDir>$(DistStageRoot)RadSwitch2\</DistStageDir>
+      <DistZip>$(DistDir)$(DistName).zip</DistZip>
+    </PropertyGroup>
+    <ItemGroup>
+      <!-- Not needed to run: debug symbols, linker leftovers, our own metadata, WebView2 (unused), the icon (embedded in the exe). -->
+      <DistFile Include="$(OutDir)**\*"
+                Exclude="$(OutDir)**\*.pdb;$(OutDir)**\*.exp;$(OutDir)**\*.lib;$(OutDir)**\*.ilk;$(OutDir)$(TargetName).winmd;$(OutDir)Microsoft.Web.WebView2.Core.*;$(OutDir)Assets\RadSwitch2.ico" />
+    </ItemGroup>
+    <RemoveDir Directories="$(DistStageRoot)" />
+    <Copy SourceFiles="@(DistFile)" DestinationFiles="@(DistFile->'$(DistStageDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Error Condition="!Exists('$(DistStageDir)$(TargetName).exe')" Text="Distribution staging failed: $(TargetName).exe was not copied." />
+    <ZipDirectory SourceDirectory="$(DistStageRoot)" DestinationFile="$(DistZip)" Overwrite="true" />
+    <Message Importance="high" Text="$(MSBuildProjectName) -> $(DistZip)" />
+  </Target>
+
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
     <PropertyGroup>
       <ErrorText>This project references NuGet package(s) that are missing on this computer. Restore NuGet packages (right-click the solution > Restore NuGet Packages) and rebuild. The missing file is {0}.</ErrorText>

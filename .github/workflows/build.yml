@@ -51,23 +51,26 @@ jobs:
           -p:Platform=${{ matrix.platform }}
           -m -nologo -v:minimal
 
-      # x86 builds as MSBuild's "Win32" platform, whose output folder has no platform prefix.
-      - name: Locate output
+      # The build zips the files needed to run into <output>\..\dist\<artifact>.zip
+      # (see CreateDistZip in RadSwitch2.vcxproj). x86 builds as "Win32", whose output folder
+      # has no platform prefix.
+      - name: Locate distribution zip
         id: output
         if: matrix.artifact != ''
         shell: pwsh
         run: |
           $config = '${{ matrix.configuration }}'
-          $dir = if ('${{ matrix.platform }}' -eq 'x86') { "$config/RadSwitch2" } else { '${{ matrix.platform }}' + "/$config/RadSwitch2" }
-          if (-not (Test-Path "$dir/RadSwitch2.exe")) { throw "RadSwitch2.exe not found in $dir" }
-          "dir=$dir" >> $env:GITHUB_OUTPUT
+          $dist = if ('${{ matrix.platform }}' -eq 'x86') { "$config/dist" } else { '${{ matrix.platform }}' + "/$config/dist" }
+          $zip = "$dist/${{ matrix.artifact }}.zip"
+          if (-not (Test-Path $zip)) { throw "$zip was not created" }
+          "zip=$zip" >> $env:GITHUB_OUTPUT
 
-      - name: Upload build
+      # archive: false uploads the zip as-is (no zip-in-a-zip); the artifact is named after the file,
+      # e.g. RadSwitch2-x64-framework.zip.
+      - name: Upload distribution zip
         if: matrix.artifact != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
-          path: |
-            ${{ steps.output.outputs.dir }}
-            !${{ steps.output.outputs.dir }}/**/*.pdb
+          path: ${{ steps.output.outputs.zip }}
+          archive: false
           if-no-files-found: error

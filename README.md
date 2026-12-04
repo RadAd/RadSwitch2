@@ -79,7 +79,22 @@ Steps:
 2. Pick a platform: **x64**, **x86** or **ARM64**.
 3. Build. Visual Studio restores the NuGet packages into `packages\` the first time. The first build takes several minutes because the C++/WinRT headers are generated then.
 
-The program is written to `<Platform>\<Configuration>\RadSwitch2\RadSwitch2.exe`, for example `x64\Debug\RadSwitch2\RadSwitch2.exe`.
+The program is written to `<Platform>\<Configuration>\RadSwitch2\RadSwitch2.exe`, for example `x64\Debug\RadSwitch2\RadSwitch2.exe`. x86 builds go to `<Configuration>\RadSwitch2\` without the platform folder.
+
+### Distribution zip
+
+**Release** and **ReleaseShared** builds also create a zip of just the files needed to run, in a `dist` folder next to the build output:
+
+| Build | Zip |
+| --- | --- |
+| Release x64 | `x64\Release\dist\RadSwitch2-x64.zip` (self-contained) |
+| ReleaseShared x64 | `x64\ReleaseShared\dist\RadSwitch2-x64-framework.zip` (needs the Windows App Runtime 2.7+) |
+
+x86 and ARM64 work the same way. The x86 zips are in `Release\dist` and `ReleaseShared\dist`.
+
+Everything in the zip is inside a `RadSwitch2\` folder, so extracting it always gives a complete folder. **Copy that whole folder**; the exe alone won't run. The layout files (`App.xbf`, `SwitcherWindow.xbf`) and the resource index (`RadSwitch2.pri`) must sit next to `RadSwitch2.exe`. Without them it fails with "Cannot locate resource from 'ms-appx:///SwitcherWindow.xaml'".
+
+The zip leaves out debug symbols (`.pdb`), linker leftovers (`.exp`, `.lib`, `.ilk`), RadSwitch2's `.winmd`, the WebView2 files (not used) and the icon file (it's embedded in the exe). The files that went into the zip are also left in `dist\stage\RadSwitch2\`. This step is the `CreateDistZip` target in `RadSwitch2.vcxproj`.
 
 From a command line:
 
@@ -113,11 +128,11 @@ msbuild RadSwitch2.sln -p:Configuration=ReleaseShared -p:Platform=x64
 
 | Job | Artifact |
 | --- | --- |
-| Release, x64 / x86 / ARM64 | `RadSwitch2-<platform>`: self-contained, runs anywhere (~60 MB) |
-| ReleaseShared, x64 / x86 / ARM64 | `RadSwitch2-<platform>-framework`: needs the Windows App Runtime 2.7+ (a few MB) |
+| Release, x64 / x86 / ARM64 | `RadSwitch2-<platform>.zip`: self-contained, runs anywhere (~23 MB) |
+| ReleaseShared, x64 / x86 / ARM64 | `RadSwitch2-<platform>-framework.zip`: needs the Windows App Runtime 2.7+ (~0.3 MB) |
 | Debug, x64 | None; builds only, to check the Debug configuration still compiles |
 
-Artifacts contain the program folder without the `.pdb` debug files.
+Each artifact is the build's distribution zip, uploaded as-is with `actions/upload-artifact@v7` and `archive: false`, so the download is the zip itself rather than a zip inside a zip.
 
 NuGet packages are cached between runs, keyed on `RadSwitch2/packages.config`. The jobs run independently, so one failing platform doesn't cancel the others. To download a build, open the workflow run on the **Actions** tab and scroll to **Artifacts**.
 
