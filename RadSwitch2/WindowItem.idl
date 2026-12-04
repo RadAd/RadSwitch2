@@ -1,0 +1,11 @@
+namespace RadSwitch2
+{
+    // One top-level window in the switcher list.
+    [default_interface]
+    runtimeclass WindowItem
+    {
+        String Title{ get; };
+        Microsoft.UI.Xaml.Media.ImageSource Icon{ get; };
+        Int64 Handle{ get; };
+    }
+}

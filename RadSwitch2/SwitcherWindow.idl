@@ -1,0 +1,8 @@
+namespace RadSwitch2
+{
+    [default_interface]
+    runtimeclass SwitcherWindow : Microsoft.UI.Xaml.Window
+    {
+        SwitcherWindow();
+    }
+}

@@ -1,0 +1,24 @@
+#pragma once
+
+// Notification-area icon with an "Exit" menu, so the background app can be closed.
+// Messages are received by subclassing the (hidden) switcher window.
+class TrayIcon
+{
+public:
+    TrayIcon(HWND hwnd, std::wstring tooltip, std::function<void()> onExit);
+    ~TrayIcon();
+    TrayIcon(const TrayIcon&) = delete;
+    TrayIcon& operator=(const TrayIcon&) = delete;
+
+private:
+    static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                         UINT_PTR id, DWORD_PTR refData);
+    void AddIcon();
+    void ShowMenu();
+    NOTIFYICONDATAW CreateData() const;
+
+    HWND m_hwnd;
+    std::wstring m_tooltip;
+    std::function<void()> m_onExit;
+    UINT m_taskbarCreatedMessage;
+};
