@@ -1,0 +1,66 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.configuration }} | ${{ matrix.platform }}
+    # windows-2022 ships Visual Studio 2022 with the C++ (v143) toolset, ARM64 tools and Windows SDKs.
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { configuration: Release, platform: x64 }
+          - { configuration: Release, platform: x86 }
+          - { configuration: Release, platform: ARM64 }
+          - { configuration: Debug,   platform: x64 }
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: packages
+          key: nuget-${{ hashFiles('RadSwitch2/packages.config') }}
+
+      - name: Restore NuGet packages
+        run: msbuild RadSwitch2.sln -t:restore -p:RestorePackagesConfig=true -nologo -v:minimal
+
+      - name: Build
+        run: >
+          msbuild RadSwitch2.sln
+          -p:Configuration=${{ matrix.configuration }}
+          -p:Platform=${{ matrix.platform }}
+          -m -nologo -v:minimal
+
+      # x86 builds as MSBuild's "Win32" platform, whose output folder has no platform prefix.
+      - name: Locate output
+        id: output
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          $dir = if ('${{ matrix.platform }}' -eq 'x86') { 'Release/RadSwitch2' } else { '${{ matrix.platform }}/Release/RadSwitch2' }
+          if (-not (Test-Path "$dir/RadSwitch2.exe")) { throw "RadSwitch2.exe not found in $dir" }
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+
+      - name: Upload build
+        if: matrix.configuration == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RadSwitch2-${{ matrix.platform }}
+          path: |
+            ${{ steps.output.outputs.dir }}
+            !${{ steps.output.outputs.dir }}/**/*.pdb
+          if-no-files-found: error

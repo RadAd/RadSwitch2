@@ -54,6 +54,17 @@ msbuild RadSwitch2.sln -p:Configuration=Release -p:Platform=x64
 
 The app is **unpackaged** and **self-contained**: the Windows App SDK runtime is copied next to the `.exe`, so the output folder runs as-is on another PC. It needs no MSIX install and no runtime installer.
 
+### Continuous integration (GitHub Actions)
+
+`.github/workflows/build.yml` builds the solution on GitHub's hosted `windows-2022` runner, which has Visual Studio 2022 and the C++ tools. It runs on every push and pull request, and on demand from the repository's **Actions** tab (**Build** → **Run workflow**).
+
+| Job | What it does |
+| --- | --- |
+| Release, x64 / x86 / ARM64 | Builds, then uploads the program folder (without `.pdb` debug files) as an artifact named `RadSwitch2-<platform>` |
+| Debug, x64 | Builds only, to check the Debug configuration still compiles |
+
+NuGet packages are cached between runs, keyed on `RadSwitch2/packages.config`. The jobs run independently, so one failing platform doesn't cancel the others. To download a build, open the workflow run on the **Actions** tab and scroll to **Artifacts**.
+
 ### NuGet packages
 
 `RadSwitch2\packages.config` lists the packages the project uses:
