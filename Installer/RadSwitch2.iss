@@ -3,11 +3,12 @@
 ; One script builds both variants:
 ;   Self-contained   (Release build):        RadSwitch2-<Platform>-setup.exe
 ;   Framework-dependent (ReleaseShared build): RadSwitch2-<Platform>-framework-setup.exe
-;     - needs the Windows App Runtime 2.7+; if it's missing, setup offers to download and install it.
+;     - needs the Windows App Runtime; if it's missing, setup offers to download and install it.
 ;
 ; Normally built automatically after a Release / ReleaseShared build (see CreateInstaller in RadSwitch2.vcxproj).
 ; To build by hand:
-;   ISCC.exe Installer\RadSwitch2.iss /DSourceDir=<folder with RadSwitch2.exe> /DPlatform=x64 [/DFramework=1] /DOutputDir=<folder>
+;   ISCC.exe Installer\RadSwitch2.iss /DSourceDir=<folder with RadSwitch2.exe> /DPlatform=x64 /DOutputDir=<folder>
+; and for the framework-dependent variant also /DFramework=1 and the Runtime* defines described below.
 ;
 ; Defines (all can be overridden with /D on the ISCC command line):
 ;   SourceDir  - the staged app folder (dist\stage\RadSwitch2 of a Release or ReleaseShared build)
@@ -16,6 +17,9 @@
 ;   OutputDir  - where the setup .exe is written
 ;   AppVersion - version shown in Apps & features (default: the ProductVersion of SourceDir\RadSwitch2.exe)
 
+#if Ver < EncodeVer(6, 3, 0)
+  #error Inno Setup 6.3 or later is needed (for the x64compatible architecture identifier).
+#endif
 #ifndef SourceDir
   #error SourceDir must be defined, e.g. /DSourceDir=..\x64\Release\dist\stage\RadSwitch2
 #endif
@@ -50,25 +54,25 @@
   #define OutputName AppName + "-" + Platform + "-setup"
 #endif
 
-; Windows App Runtime required by the framework-dependent build (must match the Windows App SDK
-; version in packages.config). Official installers from the Windows App SDK downloads page.
-#ifndef RuntimeMajor
-  #define RuntimeMajor 2
+#if Framework == "1"
+; The Windows App Runtime the framework-dependent build needs. The build reads these from the Windows App
+; SDK's NuGet package (include\WindowsAppSDK-VersionInfo.h), so they always match the SDK it was built with:
+;   RuntimeRelease    - the SDK release, e.g. 2.7.0: picks Microsoft's runtime installer to download
+;   RuntimeMajorMinor - e.g. 2.7: also in the download link, and the name shown to the user
+;   RuntimePackage    - the runtime's framework package name, e.g. Microsoft.WindowsAppRuntime.2
+;   RuntimeMinVersion - the oldest package version that will do, e.g. 2.7.0.0
+  #if !Defined(RuntimeRelease) || !Defined(RuntimeMajorMinor) || !Defined(RuntimePackage) || !Defined(RuntimeMinVersion)
+    #error Framework=1 needs RuntimeRelease, RuntimeMajorMinor, RuntimePackage and RuntimeMinVersion (the ReleaseShared build passes them)
+  #endif
+  #if Platform == "x86"
+    #define RuntimeArch "x86"
+  #elif Platform == "ARM64"
+    #define RuntimeArch "arm64"
+  #else
+    #define RuntimeArch "x64"
+  #endif
+  #define RuntimeUrl "https://aka.ms/windowsappsdk/" + RuntimeMajorMinor + "/" + RuntimeRelease + "/windowsappruntimeinstall-" + RuntimeArch + ".exe"
 #endif
-#ifndef RuntimeMinor
-  #define RuntimeMinor 7
-#endif
-#ifndef RuntimeVersion
-  #define RuntimeVersion "2.7.0"
-#endif
-#if Platform == "x86"
-  #define RuntimeArch "x86"
-#elif Platform == "ARM64"
-  #define RuntimeArch "arm64"
-#else
-  #define RuntimeArch "x64"
-#endif
-#define RuntimeUrl "https://aka.ms/windowsappsdk/2.7/" + RuntimeVersion + "/windowsappruntimeinstall-" + RuntimeArch + ".exe"
 
 [Setup]
 ; AppId identifies the app for upgrades and uninstall - never change it. Both variants share it,
@@ -121,8 +125,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "startup"; Description: "Start {#AppName} when I sign in to Windows"; GroupDescription: "Startup:"
 #if Framework == "1"
 ; Only shown when a suitable Windows App Runtime isn't installed.
-Name: "runtime"; Description: "Download and install the Windows App Runtime {#RuntimeMajor}.{#RuntimeMinor} (required, about 60 MB from Microsoft)"; \
-    GroupDescription: "Required component:"; Check: not IsRuntimeInstalled
+Name: "runtime"; Description: "Download and install the Windows App Runtime {#RuntimeMajorMinor} (required, about 60 MB from Microsoft)"; \
+    GroupDescription: "Required component:"; Check: RuntimeMissing
 #endif
 
 [Files]
@@ -154,88 +158,115 @@ Filename: "{app}\{#AppExe}"; Parameters: "--exit"; RunOnceId: "ExitRadSwitch2"; 
 #if Framework == "1"
 var
   DownloadPage: TDownloadWizardPage;
+  RuntimeState: Integer;      // 0 not checked yet, 1 installed, 2 missing
+  RuntimeDownloaded: Boolean; // so going Back and clicking Install again doesn't download it twice
 
-// True if the Windows App Runtime {#RuntimeMajor}.{#RuntimeMinor} or a later {#RuntimeMajor}.x is registered
-// for this user, for the right architecture. Registered framework packages are listed as
-//   Microsoft.WindowsAppRuntime.2_<major>.<minor>.<build>.<rev>_<arch>__8wekyb3d8bbwe
-function IsRuntimeInstalled: Boolean;
+const
+  RuntimeInstalled = 0;
+  RuntimeNotInstalled = 1;
+  RuntimeUnknown = 2;
+
+// Whether the Windows App Runtime {#RuntimeMajorMinor} is installed for this user and architecture: both its
+// framework package ({#RuntimePackage}) and the package that lets unpackaged apps such as {#AppName} use it
+// (Microsoft.WinAppRuntime.DDLM.*), at version {#RuntimeMinVersion} or later within the same major version.
+// Microsoft's runtime installer always installs both. Asks PowerShell, as Get-AppxPackage is the reliable way
+// to list packages; the 64-bit one on 64-bit Windows, since Get-AppxPackage doesn't work in the 32-bit one.
+function CheckRuntime: Integer;
 var
-  Names: TArrayOfString;
-  I, P, Major, Minor: Integer;
-  Prefix, Rest, Version, Arch: String;
+  Script: String;
+  ResultCode: Integer;
 begin
-  Result := False;
-  Prefix := 'Microsoft.WindowsAppRuntime.{#RuntimeMajor}_';
-  if not RegGetSubkeyNames(HKCU, 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages', Names) then
-    exit;
-  for I := 0 to GetArrayLength(Names) - 1 do
+  Script :=
+    'try { ' +
+      '$min = [version]''{#RuntimeMinVersion}''; ' +
+      '$found = { param($name) [bool](Get-AppxPackage -Name $name | Where-Object { ' +
+        '$v = [version]$_.Version; $_.Architecture -eq ''{#RuntimeArch}'' -and $v.Major -eq $min.Major -and $v -ge $min }) }; ' +
+      'if ((& $found ''{#RuntimePackage}'') -and (& $found ''Microsoft.WinAppRuntime.DDLM.*'')) { exit 10 } else { exit 11 } ' +
+    '} catch { exit 12 }';
+  // Distinct exit codes, so a PowerShell that fails to start or run isn't taken as "not installed".
+  if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+              '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + Script + '"',
+              '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Result := RuntimeUnknown
+  else if ResultCode = 10 then
+    Result := RuntimeInstalled
+  else if ResultCode = 11 then
+    Result := RuntimeNotInstalled
+  else
+    Result := RuntimeUnknown;
+  Log(Format('Windows App Runtime {#RuntimeMajorMinor} >= {#RuntimeMinVersion} ({#RuntimeArch}) check: %d (0 installed, 1 missing, 2 unknown)', [Result]));
+end;
+
+// The Check for the "runtime" task. Checked once, as Setup evaluates it several times. When it can't be
+// told, it's assumed to be installed: {#AppName} offers the download itself when it starts without it.
+function RuntimeMissing: Boolean;
+begin
+  if RuntimeState = 0 then
   begin
-    if CompareText(Copy(Names[I], 1, Length(Prefix)), Prefix) <> 0 then
-      continue;
-    Rest := Copy(Names[I], Length(Prefix) + 1, MaxInt);          // 2.7.0.0_x64__8wekyb3d8bbwe
-    P := Pos('_', Rest);
-    if P = 0 then continue;
-    Version := Copy(Rest, 1, P - 1);                             // 2.7.0.0
-    Arch := Copy(Rest, P + 1, MaxInt);
-    P := Pos('_', Arch);
-    if P > 0 then Arch := Copy(Arch, 1, P - 1);                  // x64
-    if CompareText(Arch, '{#RuntimeArch}') <> 0 then continue;
-
-    P := Pos('.', Version);
-    if P = 0 then continue;
-    Major := StrToIntDef(Copy(Version, 1, P - 1), -1);
-    Rest := Copy(Version, P + 1, MaxInt);
-    P := Pos('.', Rest);
-    if P > 0 then Rest := Copy(Rest, 1, P - 1);
-    Minor := StrToIntDef(Rest, -1);
-
-    if (Major = {#RuntimeMajor}) and (Minor >= {#RuntimeMinor}) then
-    begin
-      Result := True;
-      exit;
-    end;
+    if CheckRuntime = RuntimeNotInstalled then
+      RuntimeState := 2
+    else
+      RuntimeState := 1;
   end;
+  Result := RuntimeState = 2;
 end;
 
 procedure InitializeWizard;
 begin
-  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), nil);
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing),
+                                     'Downloading the Windows App Runtime {#RuntimeMajorMinor}, which {#AppName} needs...', nil);
 end;
 
 // After "Install" is clicked (also called for silent installs): download and install the runtime if
-// that task is selected.
+// that task is selected. Silent installs take the default answer to the questions: install anyway.
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   ResultCode: Integer;
-  Installer: String;
 begin
   Result := True;
-  if (CurPageID <> wpReady) or not WizardIsTaskSelected('runtime') then
+  if (CurPageID <> wpReady) or not WizardIsTaskSelected('runtime') or not RuntimeMissing then
     exit;
 
   DownloadPage.Clear;
   DownloadPage.Add('{#RuntimeUrl}', 'windowsappruntimeinstall-{#RuntimeArch}.exe', '');
   DownloadPage.Show;
   try
-    try
-      DownloadPage.Download;
-    except
-      if SuppressibleMsgBox('The Windows App Runtime could not be downloaded:' + #13#10 + GetExceptionMessage + #13#10#13#10 +
-                            'Continue installing {#AppName} anyway? It will offer to download the runtime when you start it.',
-                            mbError, MB_YESNO, IDYES) <> IDYES then
-        Result := False;
-      exit;
+    if not RuntimeDownloaded then
+    begin
+      try
+        DownloadPage.Download;
+        RuntimeDownloaded := True;
+      except
+        // Cancelled: stay on the Ready page, from where Back leads to the task, to untick it.
+        if DownloadPage.AbortedByUser then
+          Result := False
+        else
+        begin
+          Log('Downloading the Windows App Runtime failed: ' + GetExceptionMessage);
+          Result := SuppressibleMsgBox('The Windows App Runtime {#RuntimeMajorMinor} could not be downloaded:' + #13#10 +
+                                       AddPeriod(GetExceptionMessage) + #13#10#13#10 +
+                                       'Install {#AppName} anyway? It will offer to download the runtime when you start it.',
+                                       mbError, MB_YESNO, IDYES) = IDYES;
+        end;
+        exit;
+      end;
     end;
 
-    DownloadPage.SetText('Installing the Windows App Runtime {#RuntimeVersion}...', '');
+    DownloadPage.SetText('Installing the Windows App Runtime {#RuntimeMajorMinor}...', '');
     DownloadPage.SetProgress(0, 0);
-    Installer := ExpandConstant('{tmp}\windowsappruntimeinstall-{#RuntimeArch}.exe');
-    if not Exec(Installer, '--quiet', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
-    begin
-      if SuppressibleMsgBox(Format('The Windows App Runtime installer failed (code 0x%.8x).', [ResultCode]) + #13#10#13#10 +
-                            'Continue installing {#AppName} anyway?', mbError, MB_YESNO, IDYES) <> IDYES then
-        Result := False;
-    end;
+    if Exec(ExpandConstant('{tmp}\windowsappruntimeinstall-{#RuntimeArch}.exe'), '--quiet', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      Log(Format('Windows App Runtime installer exit code: 0x%.8x', [ResultCode]))
+    else
+      Log('Windows App Runtime installer could not be started: ' + SysErrorMessage(ResultCode));
+
+    // Judged by whether it's installed now rather than by the exit code: an all-users install can fail
+    // and fall back to the current user, which is enough.
+    if CheckRuntime = RuntimeNotInstalled then
+      Result := SuppressibleMsgBox('The Windows App Runtime {#RuntimeMajorMinor} could not be installed.' + #13#10#13#10 +
+                                   'Install {#AppName} anyway? It will offer to download the runtime when you start it.',
+                                   mbError, MB_YESNO, IDYES) = IDYES
+    else
+      RuntimeState := 1;
   finally
     DownloadPage.Hide;
   end;

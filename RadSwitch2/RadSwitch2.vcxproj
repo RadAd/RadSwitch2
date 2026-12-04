@@ -244,10 +244,28 @@
       <InstallerScript>$(MSBuildProjectDirectory)\..\Installer\RadSwitch2.iss</InstallerScript>
       <InstallerFramework>0</InstallerFramework>
       <InstallerFramework Condition="'$(Configuration)'=='ReleaseShared'">1</InstallerFramework>
+      <!--
+        The framework-dependent installer installs the Windows App Runtime if needed: the release this was built
+        with, read from the Windows App SDK's version header (keep the package version in step with packages.config).
+      -->
+      <RuntimeVersionHeader>$(PkgDir)Microsoft.WindowsAppSDK.Runtime.2.7.0\include\WindowsAppSDK-VersionInfo.h</RuntimeVersionHeader>
     </PropertyGroup>
+    <Error Condition="'$(InstallerFramework)'=='1' and '$(IsccExe)'!='' and !Exists('$(RuntimeVersionHeader)')" Text="Windows App SDK version header not found: $(RuntimeVersionHeader)" />
+    <PropertyGroup Condition="'$(InstallerFramework)'=='1' and '$(IsccExe)'!=''">
+      <_RuntimeInfo>$([System.IO.File]::ReadAllText('$(RuntimeVersionHeader)'))</_RuntimeInfo>
+      <_RuntimeMajor>$([System.Text.RegularExpressions.Regex]::Match($(_RuntimeInfo), 'WINDOWSAPPSDK_RELEASE_MAJOR\s+(\d+)').Groups[1].Value)</_RuntimeMajor>
+      <_RuntimeMinor>$([System.Text.RegularExpressions.Regex]::Match($(_RuntimeInfo), 'WINDOWSAPPSDK_RELEASE_MINOR\s+(\d+)').Groups[1].Value)</_RuntimeMinor>
+      <_RuntimePatch>$([System.Text.RegularExpressions.Regex]::Match($(_RuntimeInfo), 'WINDOWSAPPSDK_RELEASE_PATCH\s+(\d+)').Groups[1].Value)</_RuntimePatch>
+      <_RuntimeMinVersion>$([System.Text.RegularExpressions.Regex]::Match($(_RuntimeInfo), 'WINDOWSAPPSDK_RUNTIME_VERSION_DOTQUADSTRING\s+"([^"]+)"').Groups[1].Value)</_RuntimeMinVersion>
+      <!-- e.g. "Microsoft.WindowsAppRuntime.2_8wekyb3d8bbwe": the package name is the part before the "_". -->
+      <_RuntimePackage>$([System.Text.RegularExpressions.Regex]::Match($(_RuntimeInfo), 'WINDOWSAPPSDK_RUNTIME_PACKAGE_FRAMEWORK_PACKAGEFAMILYNAME\s+"([^"_]+)_').Groups[1].Value)</_RuntimePackage>
+      <InstallerRuntimeArguments>&quot;/DRuntimeRelease=$(_RuntimeMajor).$(_RuntimeMinor).$(_RuntimePatch)&quot; &quot;/DRuntimeMajorMinor=$(_RuntimeMajor).$(_RuntimeMinor)&quot; &quot;/DRuntimePackage=$(_RuntimePackage)&quot; &quot;/DRuntimeMinVersion=$(_RuntimeMinVersion)&quot; </InstallerRuntimeArguments>
+    </PropertyGroup>
+    <Error Condition="'$(InstallerFramework)'=='1' and '$(IsccExe)'!='' and ('$(_RuntimeMajor)'=='' or '$(_RuntimeMinor)'=='' or '$(_RuntimePatch)'=='' or '$(_RuntimeMinVersion)'=='' or '$(_RuntimePackage)'=='')"
+           Text="Couldn't read the Windows App Runtime version from $(RuntimeVersionHeader)" />
     <Warning Condition="'$(IsccExe)'==''" Text="Inno Setup (ISCC.exe) not found, so the installer was not built. Install it (winget install JRSoftware.InnoSetup) or set the ISCC environment variable to ISCC.exe." />
     <Exec Condition="'$(IsccExe)'!=''"
-          Command="&quot;$(IsccExe)&quot; /Q &quot;/DSourceDir=$(DistStageDir.TrimEnd('\'))&quot; &quot;/DPlatform=$(DistPlatform)&quot; &quot;/DFramework=$(InstallerFramework)&quot; &quot;/DOutputDir=$(DistDir.TrimEnd('\'))&quot; &quot;$(InstallerScript)&quot;" />
+          Command="&quot;$(IsccExe)&quot; /Q &quot;/DSourceDir=$(DistStageDir.TrimEnd('\'))&quot; &quot;/DPlatform=$(DistPlatform)&quot; &quot;/DFramework=$(InstallerFramework)&quot; $(InstallerRuntimeArguments)&quot;/DOutputDir=$(DistDir.TrimEnd('\'))&quot; &quot;$(InstallerScript)&quot;" />
     <Message Condition="'$(IsccExe)'!=''" Importance="high" Text="$(MSBuildProjectName) -> $(DistDir)$(DistName)-setup.exe" />
   </Target>
 
