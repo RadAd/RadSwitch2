@@ -212,10 +212,31 @@
       <DistStageDir>$(DistStageRoot)RadSwitch2\</DistStageDir>
       <DistZip>$(DistDir)$(DistName).zip</DistZip>
     </PropertyGroup>
+    <!--
+      Files in the build output that aren't needed to run RadSwitch2, left out of the zip and the installer:
+      - build by-products: debug symbols, linker leftovers, our own metadata, the icon (embedded in the exe);
+      - WebView2, and the map control's page that needs it;
+      - parts of the Windows App SDK for features RadSwitch2 doesn't use. Nothing imports them; they're loaded
+        only when the feature is used:
+          WinUIEdit.dll                  text editing (TextBox, RichEditBox, PasswordBox...)
+          Microsoft.UI.Xaml.Phone.dll    DatePicker, TimePicker and Pivot, with its translations (*.mui)
+          Microsoft.UI.Designer.dll      the Visual Studio XAML designer
+          Bootstrap.dll                  finding the shared runtime: only the ReleaseShared build uses it
+          RestartAgent.exe               AppInstance.Restart
+          push notifications             PushNotifications.winmd, PushNotificationsLongRunningTask.ProxyStub.dll
+      If a change starts using one of these, take it off this list (and out of [InstallDelete] in the installer).
+    -->
+    <PropertyGroup>
+      <DistExclude>
+        $(OutDir)**\*.pdb;$(OutDir)**\*.exp;$(OutDir)**\*.lib;$(OutDir)**\*.ilk;$(OutDir)$(TargetName).winmd;$(OutDir)Assets\RadSwitch2.ico;
+        $(OutDir)Microsoft.Web.WebView2.Core.*;$(OutDir)Microsoft.UI.Xaml\Assets\map.html;
+        $(OutDir)WinUIEdit.dll;$(OutDir)Microsoft.UI.Xaml.Phone.dll;$(OutDir)**\Microsoft.UI.Xaml.Phone.dll.mui;$(OutDir)Microsoft.UI.Designer.dll;
+        $(OutDir)RestartAgent.exe;$(OutDir)Microsoft.Windows.PushNotifications.winmd;$(OutDir)PushNotificationsLongRunningTask.ProxyStub.dll
+      </DistExclude>
+      <DistExclude Condition="'$(Configuration)'!='ReleaseShared'">$(DistExclude);$(OutDir)Microsoft.WindowsAppRuntime.Bootstrap.dll</DistExclude>
+    </PropertyGroup>
     <ItemGroup>
-      <!-- Not needed to run: debug symbols, linker leftovers, our own metadata, WebView2 (unused), the icon (embedded in the exe). -->
-      <DistFile Include="$(OutDir)**\*"
-                Exclude="$(OutDir)**\*.pdb;$(OutDir)**\*.exp;$(OutDir)**\*.lib;$(OutDir)**\*.ilk;$(OutDir)$(TargetName).winmd;$(OutDir)Microsoft.Web.WebView2.Core.*;$(OutDir)Assets\RadSwitch2.ico" />
+      <DistFile Include="$(OutDir)**\*" Exclude="$(DistExclude)" />
     </ItemGroup>
     <RemoveDir Directories="$(DistStageRoot)" />
     <Copy SourceFiles="@(DistFile)" DestinationFiles="@(DistFile->'$(DistStageDir)%(RecursiveDir)%(Filename)%(Extension)')" />

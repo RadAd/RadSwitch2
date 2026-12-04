@@ -132,6 +132,20 @@ Name: "runtime"; Description: "Download and install the Windows App Runtime {#Ru
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; Files that earlier versions installed but RadSwitch2 doesn't need (see DistExclude in RadSwitch2.vcxproj).
+; The translations of Microsoft.UI.Xaml.Phone.dll are in language folders, removed in [Code] (DeleteUnusedFiles).
+Type: files; Name: "{app}\WinUIEdit.dll"
+Type: files; Name: "{app}\Microsoft.UI.Xaml.Phone.dll"
+Type: files; Name: "{app}\Microsoft.UI.Designer.dll"
+Type: files; Name: "{app}\Microsoft.UI.Xaml\Assets\map.html"
+Type: files; Name: "{app}\RestartAgent.exe"
+Type: files; Name: "{app}\Microsoft.Windows.PushNotifications.winmd"
+Type: files; Name: "{app}\PushNotificationsLongRunningTask.ProxyStub.dll"
+#if Framework == "0"
+Type: files; Name: "{app}\Microsoft.WindowsAppRuntime.Bootstrap.dll"
+#endif
+
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 
@@ -304,4 +318,36 @@ begin
       Sleep(500);
     end;
   end;
+end;
+
+// Deletes Microsoft.UI.Xaml.Phone.dll's translations, which earlier versions installed into the language
+// folders ({app}\de-DE and so on), and then any language folder left empty. See [InstallDelete].
+procedure DeleteUnusedFiles;
+var
+  Dir: TFindRec;
+  Folder: String;
+begin
+  if not FindFirst(ExpandConstant('{app}\*'), Dir) then
+    exit;
+  try
+    repeat
+      if (Dir.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (Dir.Name <> '.') and (Dir.Name <> '..') then
+      begin
+        Folder := ExpandConstant('{app}\') + Dir.Name;
+        if FileExists(Folder + '\Microsoft.UI.Xaml.Phone.dll.mui') then
+        begin
+          DeleteFile(Folder + '\Microsoft.UI.Xaml.Phone.dll.mui');
+          RemoveDir(Folder); // only succeeds if it's now empty
+        end;
+      end;
+    until not FindNext(Dir);
+  finally
+    FindClose(Dir);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    DeleteUnusedFiles;
 end;
