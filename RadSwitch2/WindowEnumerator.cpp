@@ -91,6 +91,142 @@ namespace
         return bits;
     }
 
+    // Copies premultiplied BGRA pixels into a XAML WriteableBitmap.
+    ImageSource PixelsToImage(std::vector<uint8_t> const& pixels, int width, int height)
+    {
+        WriteableBitmap bitmap{ width, height };
+        auto buffer = bitmap.PixelBuffer();
+        memcpy(buffer.data(), pixels.data(), std::min<size_t>(pixels.size(), buffer.Capacity()));
+        bitmap.Invalidate();
+        return bitmap;
+    }
+
+    void Premultiply(std::vector<uint8_t>& pixels)
+    {
+        for (size_t i = 0; i < pixels.size(); i += 4)
+        {
+            uint32_t a = pixels[i + 3];
+            if (a == 255) continue;
+            pixels[i] = static_cast<uint8_t>(pixels[i] * a / 255);
+            pixels[i + 1] = static_cast<uint8_t>(pixels[i + 1] * a / 255);
+            pixels[i + 2] = static_cast<uint8_t>(pixels[i + 2] * a / 255);
+        }
+    }
+
+    // ---- Store (packaged) apps ---------------------------------------------------------------
+
+    // PKEY_AppUserModel_ID, defined here to avoid linking propsys.lib.
+    constexpr PROPERTYKEY PKEY_AppUserModelId{ { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 5 };
+
+    // AppUserModelID stored on the window itself (set by the shell for frame-hosted apps).
+    std::wstring GetWindowAumidProperty(HWND hwnd)
+    {
+        com_ptr<IPropertyStore> store;
+        if (FAILED(SHGetPropertyStoreForWindow(hwnd, IID_PPV_ARGS(store.put()))))
+            return {};
+
+        wil::unique_prop_variant value;
+        if (FAILED(store->GetValue(PKEY_AppUserModelId, &value)) || value.vt != VT_LPWSTR || !value.pwszVal)
+            return {};
+        return value.pwszVal;
+    }
+
+    // AppUserModelID of a packaged process, or empty if the process isn't packaged.
+    std::wstring GetProcessAumid(DWORD pid)
+    {
+        wil::unique_handle process{ OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) };
+        if (!process)
+            return {};
+
+        UINT32 length = 0;
+        if (GetApplicationUserModelId(process.get(), &length, nullptr) != ERROR_INSUFFICIENT_BUFFER || length == 0)
+            return {};
+
+        std::wstring aumid(length, L'\0');
+        if (GetApplicationUserModelId(process.get(), &length, aumid.data()) != ERROR_SUCCESS)
+            return {};
+        aumid.resize(wcslen(aumid.c_str()));
+        return aumid;
+    }
+
+    // AppUserModelID for windows that belong to Store/packaged apps; empty for ordinary desktop apps.
+    std::wstring GetPackagedAumid(HWND hwnd)
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+
+        // Older Store apps (e.g. Sticky Notes) are hosted in an ApplicationFrameWindow owned by
+        // ApplicationFrameHost.exe; the real app process owns a CoreWindow child.
+        if (GetClassNameString(hwnd) == L"ApplicationFrameWindow")
+        {
+            struct Search { DWORD hostPid; DWORD appPid; } search{ pid, 0 };
+            EnumChildWindows(hwnd, [](HWND child, LPARAM lParam) -> BOOL
+            {
+                auto* s = reinterpret_cast<Search*>(lParam);
+                DWORD childPid = 0;
+                GetWindowThreadProcessId(child, &childPid);
+                if (childPid != s->hostPid)
+                {
+                    s->appPid = childPid;
+                    return FALSE;
+                }
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&search));
+
+            if (search.appPid)
+            {
+                if (auto aumid = GetProcessAumid(search.appPid); !aumid.empty())
+                    return aumid;
+            }
+            return GetWindowAumidProperty(hwnd); // app suspended: the CoreWindow child may be detached
+        }
+
+        return GetProcessAumid(pid);
+    }
+
+    // The app's icon as shown in Start / the taskbar, via the shell's Apps folder.
+    ImageSource GetPackagedAppIcon(std::wstring const& aumid)
+    {
+        static std::unordered_map<std::wstring, ImageSource> cache;
+        if (auto it = cache.find(aumid); it != cache.end())
+            return it->second;
+
+        ImageSource image{ nullptr };
+        com_ptr<IShellItemImageFactory> factory;
+        std::wstring parsingName = L"shell:AppsFolder\\" + aumid;
+        if (SUCCEEDED(SHCreateItemFromParsingName(parsingName.c_str(), nullptr, IID_PPV_ARGS(factory.put()))))
+        {
+            wil::unique_hbitmap hbitmap;
+            if (SUCCEEDED(factory->GetImage(SIZE{ 48, 48 }, SIIGBF_ICONONLY, hbitmap.put())))
+            {
+                BITMAP bmp{};
+                GetObjectW(hbitmap.get(), sizeof(bmp), &bmp);
+                if (bmp.bmWidth > 0 && bmp.bmHeight > 0)
+                {
+                    wil::unique_hdc_window screen{ wil::window_dc(GetDC(nullptr)) };
+                    auto pixels = ReadBits(screen.get(), hbitmap.get(), bmp.bmWidth, bmp.bmHeight);
+
+                    // The shell normally returns premultiplied alpha; premultiply if it didn't.
+                    bool straight = false;
+                    for (size_t i = 0; i < pixels.size() && !straight; i += 4)
+                    {
+                        uint8_t a = pixels[i + 3];
+                        straight = pixels[i] > a || pixels[i + 1] > a || pixels[i + 2] > a;
+                    }
+                    if (straight)
+                        Premultiply(pixels);
+
+                    image = PixelsToImage(pixels, bmp.bmWidth, bmp.bmHeight);
+                }
+            }
+        }
+
+        cache.emplace(aumid, image);
+        return image;
+    }
+
+    // ---- Classic window icons ----------------------------------------------------------------
+
     // Converts an HICON to a premultiplied-BGRA WriteableBitmap.
     ImageSource IconToBitmap(HICON icon)
     {
@@ -126,21 +262,9 @@ namespace
                 pixels[i + 3] = maskBits[i] == 0 ? 255 : 0;
         }
 
-        // WriteableBitmap expects premultiplied alpha.
-        for (size_t i = 0; i < pixels.size(); i += 4)
-        {
-            uint32_t a = pixels[i + 3];
-            if (a == 255) continue;
-            pixels[i] = static_cast<uint8_t>(pixels[i] * a / 255);
-            pixels[i + 1] = static_cast<uint8_t>(pixels[i + 1] * a / 255);
-            pixels[i + 2] = static_cast<uint8_t>(pixels[i + 2] * a / 255);
-        }
-
-        WriteableBitmap bitmap{ width, height };
-        auto buffer = bitmap.PixelBuffer();
-        memcpy(buffer.data(), pixels.data(), std::min<size_t>(pixels.size(), buffer.Capacity()));
-        bitmap.Invalidate();
-        return bitmap;
+        // Icon pixels are straight alpha; WriteableBitmap expects premultiplied.
+        Premultiply(pixels);
+        return PixelsToImage(pixels, width, height);
     }
 }
 
@@ -174,6 +298,14 @@ namespace WindowEnumerator
     {
         try
         {
+            // Store apps: use the same icon as Start and the taskbar. Their window icons are
+            // often missing or belong to the ApplicationFrameHost.exe host process.
+            if (auto aumid = GetPackagedAumid(hwnd); !aumid.empty())
+            {
+                if (auto image = GetPackagedAppIcon(aumid))
+                    return image;
+            }
+
             if (HICON icon = GetIconFromWindow(hwnd))
                 return IconToBitmap(icon);
 

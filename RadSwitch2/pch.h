@@ -6,6 +6,8 @@
 #include <restrictederrorinfo.h>
 #include <hstring.h>
 #include <shellapi.h>
+#include <shobjidl_core.h>
+#include <appmodel.h>
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shellscalingapi.h>
@@ -16,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <winrt/Windows.Foundation.h>
