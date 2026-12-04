@@ -89,3 +89,57 @@ jobs:
           path: ${{ steps.output.outputs.setup }}
           archive: false
           if-no-files-found: error
+
+  # When the push is a tag (e.g. v1.2.0), publish a GitHub release named after it, with every zip and installer the
+  # builds made attached. It runs only once all the builds have succeeded. Re-running it updates the existing
+  # release's files. A tag with a hyphen (v1.2.0-beta) makes a pre-release.
+  release:
+    name: GitHub release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      # A version tag must match the version built into the app (RadSwitch2/version.h), so the release, the exe and
+      # the installers agree. Other tags (not of the form v1.2.3 or 1.2.3) are released without this check.
+      - name: Check the tag against the app version
+        run: |
+          tag='${{ github.ref_name }}'
+          major=$(sed -n 's/^#define RADSWITCH2_VERSION_MAJOR \([0-9]*\).*/\1/p' RadSwitch2/version.h)
+          minor=$(sed -n 's/^#define RADSWITCH2_VERSION_MINOR \([0-9]*\).*/\1/p' RadSwitch2/version.h)
+          patch=$(sed -n 's/^#define RADSWITCH2_VERSION_PATCH \([0-9]*\).*/\1/p' RadSwitch2/version.h)
+          version="$major.$minor.$patch"
+          if [[ "$tag" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+) ]]; then
+            if [[ "${BASH_REMATCH[1]}" != "$version" ]]; then
+              echo "::error::Tag $tag doesn't match the app version $version in RadSwitch2/version.h"
+              exit 1
+            fi
+          fi
+          echo "Tag $tag, app version $version"
+
+      # The builds upload each file as-is (archive: false), so this downloads the zips and installers themselves.
+      - name: Download the zips and installers
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag='${{ github.ref_name }}'
+          mapfile -t files < <(find dist -type f \( -name '*.zip' -o -name '*-setup.exe' \) | sort)
+          if (( ${#files[@]} == 0 )); then echo "::error::No zips or installers were downloaded"; exit 1; fi
+          printf 'Attaching %s\n' "${files[@]}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            prerelease=()
+            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$tag" "${files[@]}" --verify-tag --title "RadSwitch2 $tag" --generate-notes "${prerelease[@]}"
+          fi

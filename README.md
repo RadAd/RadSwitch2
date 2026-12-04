@@ -160,6 +160,17 @@ Each artifact is the build's distribution zip, uploaded as-is with `actions/uplo
 
 NuGet packages are cached between runs, keyed on `RadSwitch2/packages.config`. The jobs run independently, so one failing platform doesn't cancel the others. To download a build, open the workflow run on the **Actions** tab and scroll to **Artifacts**.
 
+**Releases:** pushing a tag publishes a GitHub release. Once every build job has succeeded, the **GitHub release** job creates a release named after the tag, with release notes generated from the commits since the previous release, and attaches all six zips and six installers. For example:
+
+```
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+- A tag of the form `v1.2.3` or `1.2.3` must match the version in `RadSwitch2\version.h` (see [Versioning](#versioning)); if it doesn't, the job fails and nothing is released. Update `version.h` first, then tag that commit. Other tags are released without this check.
+- A tag with a hyphen, such as `v1.2.0-beta`, makes a pre-release.
+- If any build fails, no release is made. Re-running the workflow for a tag that already has a release replaces its files.
+
 ### Versioning
 
 The version is set in one place: `RADSWITCH2_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `RadSwitch2\version.h`. It is built into the exe's version resource (Explorer → Properties → Details) and shown in the About box and the crash log. The installer reads `ProductVersion` back from the built exe and uses it as the version shown in **Apps & features**, so the installer and the app always match. To override it when compiling the installer by hand, pass `/DAppVersion=1.2.3` to `ISCC.exe`.
