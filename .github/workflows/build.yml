@@ -9,8 +9,56 @@ permissions:
   contents: read
 
 jobs:
+  # For a tag, checks it before anything is built, so a wrong tag fails in seconds rather than after the builds:
+  #  - a tag that looks like a version (starts with a digit, or v and a digit) must be one: v1.2.3 or 1.2.3, optionally
+  #    followed by a pre-release suffix such as -beta or -rc.1. It must match the app version in RadSwitch2/version.h,
+  #    so the release, the exe and the installers agree. Other tags (e.g. nightly) are released without this check;
+  #  - a tag with a hyphen makes a pre-release.
+  # For anything else it does nothing.
+  check-tag:
+    name: Check tag
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - name: Check out
+        if: github.ref_type == 'tag'
+        uses: actions/checkout@v6
+
+      # The tag is passed in the environment, never pasted into the script: tag names can contain quotes, $ and ;.
+      - name: Check the tag against the app version
+        id: check
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          define() { sed -n -E "s/^#define[[:space:]]+RADSWITCH2_VERSION_$1[[:space:]]+([0-9]+).*/\1/p" RadSwitch2/version.h; }
+          major=$(define MAJOR); minor=$(define MINOR); patch=$(define PATCH)
+          if [[ -z "$major" || -z "$minor" || -z "$patch" ]]; then
+            echo "::error::Couldn't read RADSWITCH2_VERSION_MAJOR, _MINOR and _PATCH from RadSwitch2/version.h"
+            exit 1
+          fi
+          version="$major.$minor.$patch"
+
+          if [[ "$TAG" =~ ^v?[0-9] ]]; then
+            if [[ ! "$TAG" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Tag $TAG isn't a version: use v1.2.3 or 1.2.3, optionally with a suffix such as -beta"
+              exit 1
+            fi
+            if [[ "${BASH_REMATCH[1]}" != "$version" ]]; then
+              echo "::error::Tag $TAG doesn't match the app version $version in RadSwitch2/version.h"
+              exit 1
+            fi
+          fi
+
+          prerelease=false
+          [[ "$TAG" == *-* ]] && prerelease=true
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Tag $TAG, app version $version, pre-release: $prerelease"
+
   build:
     name: ${{ matrix.configuration }} | ${{ matrix.platform }}
+    needs: check-tag
     # windows-2022 ships Visual Studio 2022 with the C++ (v143) toolset, ARM64 tools and Windows SDKs.
     runs-on: windows-2022
     strategy:
@@ -91,36 +139,17 @@ jobs:
           if-no-files-found: error
 
   # When the push is a tag (e.g. v1.2.0), publish a GitHub release named after it, with every zip and installer the
-  # builds made attached. It runs only once all the builds have succeeded. Re-running it updates the existing
-  # release's files. A tag with a hyphen (v1.2.0-beta) makes a pre-release.
+  # builds made attached. It runs only once the tag has passed check-tag and all the builds have succeeded.
+  # Re-running it for a tag that already has a release brings that release's files and pre-release flag up to date
+  # (files the builds no longer make are removed); its title and notes are kept, as they may have been edited.
   release:
     name: GitHub release
-    needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [check-tag, build]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Check out
-        uses: actions/checkout@v6
-
-      # A version tag must match the version built into the app (RadSwitch2/version.h), so the release, the exe and
-      # the installers agree. Other tags (not of the form v1.2.3 or 1.2.3) are released without this check.
-      - name: Check the tag against the app version
-        run: |
-          tag='${{ github.ref_name }}'
-          major=$(sed -n 's/^#define RADSWITCH2_VERSION_MAJOR \([0-9]*\).*/\1/p' RadSwitch2/version.h)
-          minor=$(sed -n 's/^#define RADSWITCH2_VERSION_MINOR \([0-9]*\).*/\1/p' RadSwitch2/version.h)
-          patch=$(sed -n 's/^#define RADSWITCH2_VERSION_PATCH \([0-9]*\).*/\1/p' RadSwitch2/version.h)
-          version="$major.$minor.$patch"
-          if [[ "$tag" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+) ]]; then
-            if [[ "${BASH_REMATCH[1]}" != "$version" ]]; then
-              echo "::error::Tag $tag doesn't match the app version $version in RadSwitch2/version.h"
-              exit 1
-            fi
-          fi
-          echo "Tag $tag, app version $version"
-
       # The builds upload each file as-is (archive: false), so this downloads the zips and installers themselves.
       - name: Download the zips and installers
         uses: actions/download-artifact@v8
@@ -128,18 +157,30 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The tag is passed in the environment, never pasted into the script: tag names can contain quotes, $ and ;.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.check-tag.outputs.prerelease }}
         run: |
-          tag='${{ github.ref_name }}'
           mapfile -t files < <(find dist -type f \( -name '*.zip' -o -name '*-setup.exe' \) | sort)
           if (( ${#files[@]} == 0 )); then echo "::error::No zips or installers were downloaded"; exit 1; fi
           printf 'Attaching %s\n' "${files[@]}"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "${files[@]}" --clobber
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Remove files this run doesn't make (e.g. from a renamed or dropped build), then replace the rest.
+            names=$(printf '%s\n' "${files[@]##*/}")
+            gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+              if ! grep -qxF -- "$asset" <<< "$names"; then
+                echo "Removing $asset, which this build doesn't make"
+                gh release delete-asset "$TAG" "$asset" --yes
+              fi
+            done
+            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" --prerelease="$PRERELEASE"
           else
-            prerelease=()
-            [[ "$tag" == *-* ]] && prerelease=(--prerelease)
-            gh release create "$tag" "${files[@]}" --verify-tag --title "RadSwitch2 $tag" --generate-notes "${prerelease[@]}"
+            gh release create "$TAG" "${files[@]}" --verify-tag --title "RadSwitch2 $TAG" --generate-notes \
+              --prerelease="$PRERELEASE"
           fi

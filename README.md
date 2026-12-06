@@ -167,9 +167,10 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-- A tag of the form `v1.2.3` or `1.2.3` must match the version in `RadSwitch2\version.h` (see [Versioning](#versioning)); if it doesn't, the job fails and nothing is released. Update `version.h` first, then tag that commit. Other tags are released without this check.
+- The **Check tag** job checks the tag first, before anything is built. A tag that starts with a digit, or `v` and a digit, must be a version: `v1.2.3` or `1.2.3`, optionally followed by a pre-release suffix such as `-beta` or `-rc.1`. It must match the version in `RadSwitch2\version.h` (see [Versioning](#versioning)). If it isn't a version (`v1.2`, `v1.2.3.4`) or doesn't match, the workflow fails within seconds and nothing is built or released. Update `version.h` first, then tag that commit. Other tags, such as `nightly`, are released without this check.
 - A tag with a hyphen, such as `v1.2.0-beta`, makes a pre-release.
-- If any build fails, no release is made. Re-running the workflow for a tag that already has a release replaces its files.
+- If any build fails, no release is made.
+- Re-running the workflow for a tag that already has a release brings it up to date: its files are replaced, files the builds no longer make are removed, and the pre-release flag is set from the tag. Its title and notes are kept, since they may have been edited by hand.
 
 ### Versioning
 
