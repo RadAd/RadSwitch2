@@ -69,8 +69,9 @@ namespace winrt::RadSwitch2::implementation
         ConfigureAppWindow();
         Activated({ this, &SwitcherWindow::OnActivated });
 
-        // The hook callback must return quickly, so it only queues work onto the UI thread.
-        m_hook.OnShow = [this](bool backward) { m_dispatcher.TryEnqueue([this, backward] { ShowSwitcher(backward); }); };
+        // These are called on the hook's own thread and must return quickly, so they only queue the work onto the
+        // UI thread. The queue keeps their order, so e.g. a quick Alt+Tab, Tab, release is shown, moved, then picked.
+        m_hook.OnShow = [this](bool backward, uint64_t session) { m_dispatcher.TryEnqueue([this, backward, session] { ShowSwitcher(backward, false, session); }); };
         m_hook.OnMove = [this](int delta) { m_dispatcher.TryEnqueue([this, delta] { MoveSelection(delta); }); };
         m_hook.OnCommit = [this] { m_dispatcher.TryEnqueue([this] { Commit(); }); };
         m_hook.OnCancel = [this] { m_dispatcher.TryEnqueue([this] { HideSwitcher(); }); };
@@ -211,7 +212,7 @@ namespace winrt::RadSwitch2::implementation
         });
     }
 
-    void SwitcherWindow::ShowSwitcher(bool backward, bool sticky)
+    void SwitcherWindow::ShowSwitcher(bool backward, bool sticky, uint64_t session)
     {
         if (m_visible)
         {
@@ -223,14 +224,13 @@ namespace winrt::RadSwitch2::implementation
         if (sticky)
         {
             // No Alt key involved: let the hook handle Tab/arrows/Enter/Escape until the list closes.
-            m_hook.Active = true;
-            m_hook.Sticky = true;
-            m_hook.BeginSession();
+            m_hookSession = m_hook.StartSticky();
         }
         else
         {
             // Stops the eventual Alt key-up from opening the menu bar of the app that had focus.
             Win32::SendDummyKey();
+            m_hookSession = session;
         }
 
         HWND foreground = GetForegroundWindow();
@@ -245,8 +245,7 @@ namespace winrt::RadSwitch2::implementation
         uint32_t count = static_cast<uint32_t>(m_allItems.size());
         if (count == 0)
         {
-            m_hook.Active = false;
-            m_hook.Sticky = false;
+            m_hook.Stop(m_hookSession);
             return;
         }
 
@@ -340,9 +339,7 @@ namespace winrt::RadSwitch2::implementation
 
     void SwitcherWindow::HideSwitcher()
     {
-        m_hook.Active = false;
-        m_hook.Sticky = false;
-        m_hook.ResetFilter();
+        m_hook.Stop(m_hookSession);
         if (!m_visible)
             return;
 

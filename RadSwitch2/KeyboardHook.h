@@ -1,8 +1,15 @@
 #pragma once
 
 // Global low-level keyboard hook that intercepts Alt+Tab before Windows' own switcher sees it.
-// The callback runs on the thread that installed the hook (the UI thread) and must return
-// quickly, so it only invokes callbacks; the owner queues the real work on the DispatcherQueue.
+//
+// The hook runs on its own thread, with its own message loop, not on the UI thread. Windows calls a low-level
+// hook on the thread that installed it, and skips it if it doesn't return within LowLevelHooksTimeout; after
+// repeated timeouts it removes the hook without telling the app. The UI thread can be busy for a while (building
+// the list asks every window for its icon), so the hook has a thread that does nothing else.
+//
+// The callbacks (OnShow etc.) are called on the hook thread and must return quickly: the owner queues the real
+// work on the UI thread's DispatcherQueue. The state shared with the UI thread (whether the list is open, the
+// filter) is guarded by a mutex; the UI thread changes it only through StartSticky and Stop.
 class KeyboardHook
 {
 public:
@@ -11,10 +18,13 @@ public:
     KeyboardHook(const KeyboardHook&) = delete;
     KeyboardHook& operator=(const KeyboardHook&) = delete;
 
+    // Starts the hook thread and installs the hook; throws if the hook can't be installed.
+    // Set the callbacks first: they must not change while the hook is installed.
     void Install();
+    // Removes the hook and waits for the hook thread to end. After this no callback is running or will run.
     void Uninstall();
 
-    std::function<void(bool backward)> OnShow;  // first Alt+Tab (true for Alt+Shift+Tab)
+    std::function<void(bool backward, uint64_t session)> OnShow; // first Alt+Tab (true for Alt+Shift+Tab); the new session
     std::function<void(int delta)> OnMove;      // Tab / arrows while open
     std::function<void()> OnCommit;             // Alt released or Enter
     std::function<void()> OnCancel;             // Escape with no filter typed
@@ -22,32 +32,40 @@ public:
     std::function<void()> OnBackspace;          // Backspace while open with filter text
     std::function<void()> OnClearFilter;        // Escape while a filter is typed
 
-    // Called when the list opens: forgets any typed filter, and notes the keyboard layout of the window that's
-    // in front (the one the user was typing in), so the filter's characters use that layout rather than
-    // RadSwitch2's own once the list has the focus.
-    void BeginSession();
+    // Each opening of the list is a session, numbered: Alt+Tab starts one in the hook (passed to OnShow),
+    // StartSticky starts one from the UI thread. The UI thread passes the number to Stop, so a Stop that arrives
+    // late (queued behind a new Alt+Tab) can't end the newer session.
 
-    // Forgets any typed filter (called when the list closes).
-    void ResetFilter() { m_filterLength = 0; }
+    // The list was opened without Alt held (e.g. via --show): until Stop, the hook takes the navigation keys,
+    // plain Tab navigates, and releasing Alt does not pick a window - only Enter, a click or Escape close it.
+    // Returns the new session's number.
+    uint64_t StartSticky();
 
-    // True while the switcher is open and the hook is consuming navigation keys.
-    bool Active = false;
-
-    // True when the list was opened without Alt held (e.g. via --show): plain Tab navigates
-    // and releasing Alt does not pick a window - only Enter, a click or Escape close it.
-    bool Sticky = false;
+    // The list of that session has closed: if it's still the current session, the hook stops taking keys and
+    // forgets any typed filter.
+    void Stop(uint64_t session);
 
 private:
     static LRESULT CALLBACK HookProc(int nCode, WPARAM wParam, LPARAM lParam);
+    void ThreadMain(std::promise<DWORD>& installed);
     bool HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up);
     bool HandleKeyDown(KBDLLHOOKSTRUCT const& info);
+    void BeginSession();
     bool TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch) const;
 
-    HHOOK m_hook = nullptr;
+    std::thread m_thread;
+    DWORD m_threadId = 0;
+    static KeyboardHook* s_instance;
+
+    // Shared with the UI thread: guarded by m_mutex.
+    std::mutex m_mutex;
+    uint64_t m_session = 0;                 // the current session (see StartSticky)
+    bool m_active = false;                  // the list is open and the hook is taking the navigation keys
+    bool m_sticky = false;                  // see StartSticky
     int m_filterLength = 0;                 // characters typed into the filter, so Escape knows what to do
     HKL m_layout = nullptr;                 // keyboard layout for the filter (see BeginSession)
-    // Keys whose last key-down was swallowed, so their key-up is swallowed too - even once the list has
-    // closed (Enter, Escape) - and the window that's then in front doesn't get a key-up without a key-down.
+
+    // Hook thread only. Keys whose last key-down was swallowed, so their key-up is swallowed too - even once the
+    // list has closed (Enter, Escape) - and the window that's then in front doesn't get a key-up without a key-down.
     std::bitset<256> m_swallowedDown;
-    static KeyboardHook* s_instance;
 };

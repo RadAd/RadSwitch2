@@ -1,27 +1,62 @@
 #include "pch.h"
 #include "KeyboardHook.h"
+#include "CrashLog.h"
 
 KeyboardHook* KeyboardHook::s_instance = nullptr;
 
 void KeyboardHook::Install()
 {
-    if (m_hook)
+    if (m_thread.joinable())
         return;
 
     s_instance = this;
-    m_hook = SetWindowsHookExW(WH_KEYBOARD_LL, &KeyboardHook::HookProc, GetModuleHandleW(nullptr), 0);
-    winrt::check_bool(m_hook != nullptr);
+    std::promise<DWORD> installed;
+    std::future<DWORD> result = installed.get_future();
+    m_thread = std::thread([this, &installed] { ThreadMain(installed); });
+
+    // Wait until the hook is in place (or has failed), so Install still reports a failure by throwing.
+    DWORD error = result.get();
+    if (error != ERROR_SUCCESS)
+    {
+        m_thread.join();
+        s_instance = nullptr;
+        winrt::throw_hresult(HRESULT_FROM_WIN32(error));
+    }
 }
 
 void KeyboardHook::Uninstall()
 {
-    if (m_hook)
+    if (m_thread.joinable())
     {
-        UnhookWindowsHookEx(m_hook);
-        m_hook = nullptr;
+        PostThreadMessageW(m_threadId, WM_QUIT, 0, 0);
+        m_thread.join();
     }
     if (s_instance == this)
         s_instance = nullptr;
+}
+
+void KeyboardHook::ThreadMain(std::promise<DWORD>& installed)
+{
+    SetThreadDescription(GetCurrentThread(), L"RadSwitch2 keyboard hook");
+    // Keys are handled as they come, ahead of ordinary work elsewhere on the PC.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+
+    m_threadId = GetCurrentThreadId();
+    MSG msg;
+    PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // creates the message queue, for Uninstall's WM_QUIT
+
+    HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, &KeyboardHook::HookProc, GetModuleHandleW(nullptr), 0);
+    installed.set_value(hook ? ERROR_SUCCESS : GetLastError()); // after this, `installed` is gone (see Install)
+    if (!hook)
+        return;
+
+    // Windows calls HookProc from inside GetMessage, on this thread.
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0)
+    {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    UnhookWindowsHookEx(hook);
 }
 
 LRESULT CALLBACK KeyboardHook::HookProc(int nCode, WPARAM wParam, LPARAM lParam)
@@ -36,16 +71,48 @@ LRESULT CALLBACK KeyboardHook::HookProc(int nCode, WPARAM wParam, LPARAM lParam)
             bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
             bool up = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
 
-            if (s_instance->HandleKey(*info, down, up))
-                return 1; // swallow the key
+            try
+            {
+                if (s_instance->HandleKey(*info, down, up))
+                    return 1; // swallow the key
+            }
+            catch (...)
+            {
+                // Not the UI thread, so XAML's UnhandledException (see App) won't see this: report it the same
+                // way and end the app, rather than carry on with the hook in an unknown state.
+                CrashLog::Report(winrt::to_message(), winrt::to_hresult());
+                TerminateProcess(GetCurrentProcess(), static_cast<UINT>(winrt::to_hresult()));
+            }
         }
     }
 
     return CallNextHookEx(nullptr, nCode, wParam, lParam);
 }
 
+
+uint64_t KeyboardHook::StartSticky()
+{
+    std::lock_guard lock{ m_mutex };
+    m_active = true;
+    m_sticky = true;
+    BeginSession();
+    return m_session;
+}
+
+void KeyboardHook::Stop(uint64_t session)
+{
+    std::lock_guard lock{ m_mutex };
+    if (session != m_session)
+        return; // a newer session has started since
+    m_active = false;
+    m_sticky = false;
+    m_filterLength = 0;
+}
+
+// Called with m_mutex held, when the list opens: starts a new session.
 void KeyboardHook::BeginSession()
 {
+    ++m_session;
     m_filterLength = 0;
     HWND foreground = GetForegroundWindow();
     m_layout = foreground ? GetKeyboardLayout(GetWindowThreadProcessId(foreground, nullptr)) : nullptr;
@@ -73,10 +140,13 @@ bool KeyboardHook::TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch) const
     return true;
 }
 
-// Returns true if the key should be swallowed.
+// Returns true if the key should be swallowed. Runs on the hook thread.
 bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
 {
     DWORD vk = info.vkCode;
+    // Held only while deciding: the UI thread takes it just as briefly (StartSticky, Stop), and the callbacks
+    // only queue work, so it's never held for long.
+    std::lock_guard lock{ m_mutex };
 
     if (up)
     {
@@ -88,9 +158,9 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
         }
 
         // Releasing Alt picks the selected window (unless the list was opened without Alt, e.g. by --show).
-        if ((vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) && Active && !Sticky)
+        if ((vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) && m_active && !m_sticky)
         {
-            Active = false;
+            m_active = false;
             if (OnCommit) OnCommit();
         }
         return false; // always let Windows see Alt so its key state stays correct
@@ -118,14 +188,14 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
     switch (vk)
     {
     case VK_TAB:
-        if (altDown || (Active && Sticky))
+        if (altDown || (m_active && m_sticky))
         {
             bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-            if (!Active)
+            if (!m_active)
             {
-                Active = true;
+                m_active = true;
                 BeginSession();
-                invoke(OnShow, shift);
+                invoke(OnShow, shift, m_session);
             }
             else
             {
@@ -141,7 +211,7 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
         return false;
 
     case VK_ESCAPE:
-        if (!Active) return false;
+        if (!m_active) return false;
         if (m_filterLength > 0)
         {
             // First Escape clears the filter; the next one closes the list.
@@ -150,13 +220,13 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
         }
         else
         {
-            Active = false;
+            m_active = false;
             invoke(OnCancel);
         }
         return true;
 
     case VK_BACK:
-        if (!Active) return false;
+        if (!m_active) return false;
         if (m_filterLength > 0)
         {
             --m_filterLength;
@@ -165,26 +235,26 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
         return true;
 
     case VK_RETURN:
-        if (!Active) return false;
-        Active = false;
+        if (!m_active) return false;
+        m_active = false;
         invoke(OnCommit);
         return true;
 
     case VK_UP:
     case VK_LEFT:
-        if (!Active) return false;
+        if (!m_active) return false;
         invoke(OnMove, -1);
         return true;
 
     case VK_DOWN:
     case VK_RIGHT:
-        if (!Active) return false;
+        if (!m_active) return false;
         invoke(OnMove, 1);
         return true;
     }
 
     // Any other printable key typed while the list is open goes into the filter.
-    if (Active)
+    if (m_active)
     {
         bool ctrlOrWin = (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_LWIN) & 0x8000) ||
                          (GetAsyncKeyState(VK_RWIN) & 0x8000);

@@ -34,7 +34,8 @@ namespace winrt::RadSwitch2::implementation
                                                    UINT_PTR id, DWORD_PTR refData);
 
         void ConfigureAppWindow();
-        void ShowSwitcher(bool backward, bool sticky = false);
+        // session: the hook session that Alt+Tab started (not used when sticky, which starts its own).
+        void ShowSwitcher(bool backward, bool sticky = false, uint64_t session = 0);
         void PositionWindow(HWND foreground, uint32_t itemCount);
         void ApplyFilter();
         void MoveSelection(int delta);
@@ -54,6 +55,7 @@ namespace winrt::RadSwitch2::implementation
         std::unique_ptr<TrayIcon> m_tray;
         bool m_visible{ false };
         bool m_exiting{ false };
+        uint64_t m_hookSession{ 0 };        // the keyboard hook's session for the list shown (see KeyboardHook::Stop)
     };
 }
 
