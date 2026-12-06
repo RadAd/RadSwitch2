@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "KeyboardHook.h"
 #include "CrashLog.h"
+#include "Win32Helpers.h"
 
 KeyboardHook* KeyboardHook::s_instance = nullptr;
 
@@ -12,7 +13,8 @@ void KeyboardHook::Install()
     s_instance = this;
     std::promise<DWORD> installed;
     std::future<DWORD> result = installed.get_future();
-    m_thread = std::thread([this, &installed] { ThreadMain(installed); });
+    // The promise moves into the thread: it may still be inside set_value when result.get() returns here.
+    m_thread = std::thread([this, installed = std::move(installed)]() mutable { ThreadMain(installed); });
 
     // Wait until the hook is in place (or has failed), so Install still reports a failure by throwing.
     DWORD error = result.get();
@@ -45,8 +47,11 @@ void KeyboardHook::ThreadMain(std::promise<DWORD>& installed)
     MSG msg;
     PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // creates the message queue, for Uninstall's WM_QUIT
 
+    // From here on Caps Lock is followed by watching its key presses (see HandleKey).
+    m_capsLock = (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+
     HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, &KeyboardHook::HookProc, GetModuleHandleW(nullptr), 0);
-    installed.set_value(hook ? ERROR_SUCCESS : GetLastError()); // after this, `installed` is gone (see Install)
+    installed.set_value(hook ? ERROR_SUCCESS : GetLastError());
     if (!hook)
         return;
 
@@ -61,32 +66,59 @@ void KeyboardHook::ThreadMain(std::promise<DWORD>& installed)
 
 LRESULT CALLBACK KeyboardHook::HookProc(int nCode, WPARAM wParam, LPARAM lParam)
 {
-    if (nCode >= 0 && s_instance)
+    if (KeyboardHook* self = s_instance; nCode >= 0 && self)
     {
         auto const* info = reinterpret_cast<KBDLLHOOKSTRUCT const*>(lParam);
-        bool injected = (info->flags & LLKHF_INJECTED) != 0;
+        bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+        bool up = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
 
-        if (!injected)
+        // Caps Lock is followed even when pressed by other software (injected), since it toggles all the same.
+        if (info->vkCode == VK_CAPITAL)
         {
-            bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
-            bool up = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
+            if (down && !self->m_capsLockDown)
+                self->m_capsLock = !self->m_capsLock; // not on auto-repeat
+            self->m_capsLockDown = down;
+        }
 
+        if ((info->flags & LLKHF_INJECTED) == 0)
+        {
             try
             {
-                if (s_instance->HandleKey(*info, down, up))
+                if (self->HandleKey(*info, down, up))
                     return 1; // swallow the key
             }
             catch (...)
             {
-                // Not the UI thread, so XAML's UnhandledException (see App) won't see this: report it the same
-                // way and end the app, rather than carry on with the hook in an unknown state.
-                CrashLog::Report(winrt::to_message(), winrt::to_hresult());
-                TerminateProcess(GetCurrentProcess(), static_cast<UINT>(winrt::to_hresult()));
+                self->Fail(winrt::to_message(), winrt::to_hresult());
             }
         }
     }
 
     return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+// Handling a key failed (on the hook thread, so XAML's UnhandledException in App won't see it). Stops taking keys
+// at once, then has the owner report the error and close the app; if that can't be done, reports it here and ends.
+void KeyboardHook::Fail(winrt::hstring const& message, winrt::hresult code) noexcept
+{
+    // Every key now goes straight through, and the hook is removed when this thread's message loop ends - before
+    // any error dialog is up, so the dialog can be closed with Enter or Escape.
+    s_instance = nullptr;
+    PostQuitMessage(0);
+
+    bool handled = false;
+    try
+    {
+        handled = OnError && OnError(message, code);
+    }
+    catch (...)
+    {
+    }
+    if (!handled)
+    {
+        CrashLog::Report(message, code);
+        TerminateProcess(GetCurrentProcess(), static_cast<UINT>(static_cast<int32_t>(code)));
+    }
 }
 
 
@@ -125,7 +157,8 @@ bool KeyboardHook::TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch) const
     BYTE state[256]{};
     if (GetAsyncKeyState(VK_SHIFT) & 0x8000)
         state[VK_SHIFT] = 0x80;
-    if (GetKeyState(VK_CAPITAL) & 0x0001)
+    // Not GetKeyState: that is this thread's view of the keyboard, which may not follow keys it never receives.
+    if (m_capsLock)
         state[VK_CAPITAL] = 0x01;
 
     HKL layout = m_layout ? m_layout : GetKeyboardLayout(0);
@@ -193,6 +226,10 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
             bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             if (!m_active)
             {
+                // Stops the eventual Alt key-up from opening the menu bar of the app that has focus. Sent now, not
+                // by the UI thread when it shows the list: Alt may be released before then. Injected keys go
+                // in the input queue after this Tab, so the app sees one between Alt's down and up.
+                Win32::SendDummyKey();
                 m_active = true;
                 BeginSession();
                 invoke(OnShow, shift, m_session);

@@ -7,6 +7,7 @@
 #include "WindowItem.h"
 #include "WindowEnumerator.h"
 #include "Win32Helpers.h"
+#include "CrashLog.h"
 
 using namespace winrt;
 using namespace winrt::Windows::Foundation;
@@ -78,6 +79,17 @@ namespace winrt::RadSwitch2::implementation
         m_hook.OnChar = [this](wchar_t ch) { m_dispatcher.TryEnqueue([this, ch] { m_filter.push_back(ch); ApplyFilter(); }); };
         m_hook.OnBackspace = [this] { m_dispatcher.TryEnqueue([this] { if (!m_filter.empty()) m_filter.pop_back(); ApplyFilter(); }); };
         m_hook.OnClearFilter = [this] { m_dispatcher.TryEnqueue([this] { m_filter.clear(); ApplyFilter(); }); };
+        // The hook has stopped taking keys by now. Closed the normal way (rather than ended on the spot), so the tray
+        // icon is removed.
+        m_hook.OnError = [this](hstring const& message, hresult code)
+        {
+            return m_dispatcher.TryEnqueue([this, message, code]
+            {
+                HideSwitcher();
+                CrashLog::Report(message, code);
+                ExitApp();
+            });
+        };
         m_hook.Install();
 
         // Exit is queued: ExitApp destroys the TrayIcon, which mustn't happen while its menu code (which calls
@@ -86,6 +98,10 @@ namespace winrt::RadSwitch2::implementation
 
         // Lets a second "RadSwitch2.exe --show" ask this instance to open its list.
         SetWindowSubclass(m_hwnd, &SwitcherWindow::WindowSubclassProc, ShowListSubclassId, reinterpret_cast<DWORD_PTR>(this));
+        // ...even if this instance runs elevated (e.g. started by an installer running as admin) and the second one
+        // doesn't: Windows otherwise blocks messages from a less-privileged process.
+        ChangeWindowMessageFilterEx(m_hwnd, ShowListMessage(), MSGFLT_ALLOW, nullptr);
+        ChangeWindowMessageFilterEx(m_hwnd, ExitMessage(), MSGFLT_ALLOW, nullptr);
     }
 
     UINT SwitcherWindow::ShowListMessage()
@@ -221,17 +237,9 @@ namespace winrt::RadSwitch2::implementation
             return;
         }
 
-        if (sticky)
-        {
-            // No Alt key involved: let the hook handle Tab/arrows/Enter/Escape until the list closes.
-            m_hookSession = m_hook.StartSticky();
-        }
-        else
-        {
-            // Stops the eventual Alt key-up from opening the menu bar of the app that had focus.
-            Win32::SendDummyKey();
-            m_hookSession = session;
-        }
+        // Sticky: no Alt key involved, so let the hook handle Tab/arrows/Enter/Escape until the list closes.
+        // Otherwise the hook started a session for this Alt+Tab (and has already sent Win32::SendDummyKey).
+        m_hookSession = sticky ? m_hook.StartSticky() : session;
 
         HWND foreground = GetForegroundWindow();
 
@@ -375,6 +383,8 @@ namespace winrt::RadSwitch2::implementation
         RemoveWindowSubclass(m_hwnd, &SwitcherWindow::WindowSubclassProc, ShowListSubclassId);
         m_hook.Uninstall();
         m_tray.reset();
+        // XAML images must be released while XAML is still running, not when static objects are destroyed.
+        WindowEnumerator::ClearIconCache();
         Application::Current().Exit();
     }
 }

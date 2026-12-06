@@ -10,4 +10,7 @@ namespace WindowEnumerator
 
     // The window's icon as a XAML image, or nullptr if none could be found. Must run on the UI thread.
     winrt::Microsoft::UI::Xaml::Media::ImageSource GetIcon(HWND hwnd);
+
+    // Releases the cached icons. Call on the UI thread before XAML shuts down (the cache is static).
+    void ClearIconCache();
 }

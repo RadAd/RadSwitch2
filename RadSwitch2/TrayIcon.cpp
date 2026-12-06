@@ -55,11 +55,16 @@ NOTIFYICONDATAW TrayIcon::CreateData() const
 void TrayIcon::AddIcon()
 {
     auto data = CreateData();
-    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP; // version 4 shows the tooltip only with NIF_SHOWTIP
     data.uCallbackMessage = TrayCallbackMessage;
     data.hIcon = m_icon ? m_icon.get() : LoadIconW(nullptr, IDI_APPLICATION);
     wcsncpy_s(data.szTip, m_tooltip.c_str(), _TRUNCATE);
     Shell_NotifyIconW(NIM_ADD, &data);
+
+    // Version 4 sends WM_CONTEXTMENU for the menu key and Shift+F10 as well as a right-click, and NIN_KEYSELECT for
+    // Enter and Space, so the menu can be reached from the keyboard (Win+B, then the arrow keys).
+    data.uVersion = NOTIFYICON_VERSION_4;
+    Shell_NotifyIconW(NIM_SETVERSION, &data);
 }
 
 LRESULT CALLBACK TrayIcon::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
@@ -69,9 +74,12 @@ LRESULT CALLBACK TrayIcon::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
 
     if (msg == TrayCallbackMessage)
     {
+        // Version 4: the event is in lParam's low word and the point to show a menu at (the cursor, or the icon
+        // when the keyboard was used) in wParam. A right-click sends WM_RBUTTONUP then WM_CONTEXTMENU, so only
+        // the latter opens the menu.
         UINT evt = LOWORD(lParam);
-        if (evt == WM_RBUTTONUP || evt == WM_CONTEXTMENU)
-            self->ShowMenu();
+        if (evt == WM_CONTEXTMENU || evt == NIN_KEYSELECT)
+            self->ShowMenu(POINT{ static_cast<short>(LOWORD(wParam)), static_cast<short>(HIWORD(wParam)) });
         return 0;
     }
 
@@ -81,20 +89,24 @@ LRESULT CALLBACK TrayIcon::SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
-void TrayIcon::ShowMenu()
+void TrayIcon::ShowMenu(POINT pt)
 {
+    // Enter can send NIN_KEYSELECT twice, and the second arrives while the menu is already open.
+    if (m_menuOpen)
+        return;
+    m_menuOpen = true;
+
     wil::unique_hmenu menu{ CreatePopupMenu() };
     AppendMenuW(menu.get(), MF_STRING | (m_about ? MF_GRAYED : 0), AboutCommand, L"About RadSwitch2...");
     AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu.get(), MF_STRING, ExitCommand, L"Exit RadSwitch2");
 
-    POINT pt{};
-    GetCursorPos(&pt);
     SetForegroundWindow(m_hwnd); // required so the menu closes when clicking elsewhere
 
     UINT cmd = static_cast<UINT>(TrackPopupMenu(menu.get(), TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
                                                 pt.x, pt.y, 0, m_hwnd, nullptr));
     menu.reset();
+    m_menuOpen = false; // before ShowAbout, which keeps running if this TrayIcon is destroyed
 
     if (cmd == AboutCommand)
         ShowAbout();

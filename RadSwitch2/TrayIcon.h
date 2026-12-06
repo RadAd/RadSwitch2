@@ -14,7 +14,7 @@ private:
     static LRESULT CALLBACK SubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                          UINT_PTR id, DWORD_PTR refData);
     void AddIcon();
-    void ShowMenu();
+    void ShowMenu(POINT pt);
     void ShowAbout();
     NOTIFYICONDATAW CreateData() const;
 
@@ -23,6 +23,7 @@ private:
     std::wstring m_tooltip;
     std::function<void()> m_onExit;
     UINT m_taskbarCreatedMessage;
+    bool m_menuOpen = false;
 
     // The open About box, if any.
     struct AboutState

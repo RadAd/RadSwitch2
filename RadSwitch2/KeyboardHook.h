@@ -32,6 +32,11 @@ public:
     std::function<void()> OnBackspace;          // Backspace while open with filter text
     std::function<void()> OnClearFilter;        // Escape while a filter is typed
 
+    // Handling a key failed: called on the hook thread, which has already stopped taking keys (and will remove the
+    // hook once this returns). Should report the error and close the app; returns false if it couldn't arrange
+    // that, and the hook then reports the error itself and ends the process.
+    std::function<bool(winrt::hstring const& message, winrt::hresult code)> OnError;
+
     // Each opening of the list is a session, numbered: Alt+Tab starts one in the hook (passed to OnShow),
     // StartSticky starts one from the UI thread. The UI thread passes the number to Stop, so a Stop that arrives
     // late (queued behind a new Alt+Tab) can't end the newer session.
@@ -51,6 +56,7 @@ private:
     bool HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up);
     bool HandleKeyDown(KBDLLHOOKSTRUCT const& info);
     void BeginSession();
+    void Fail(winrt::hstring const& message, winrt::hresult code) noexcept;
     bool TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch) const;
 
     std::thread m_thread;
@@ -65,7 +71,10 @@ private:
     int m_filterLength = 0;                 // characters typed into the filter, so Escape knows what to do
     HKL m_layout = nullptr;                 // keyboard layout for the filter (see BeginSession)
 
-    // Hook thread only. Keys whose last key-down was swallowed, so their key-up is swallowed too - even once the
-    // list has closed (Enter, Escape) - and the window that's then in front doesn't get a key-up without a key-down.
+    // Hook thread only.
+    // Keys whose last key-down was swallowed, so their key-up is swallowed too - even once the list has closed
+    // (Enter, Escape) - and the window that's then in front doesn't get a key-up without a key-down.
     std::bitset<256> m_swallowedDown;
+    bool m_capsLock = false;                // Caps Lock is on (see ThreadMain)
+    bool m_capsLockDown = false;            // Caps Lock is held, so auto-repeat doesn't toggle m_capsLock
 };

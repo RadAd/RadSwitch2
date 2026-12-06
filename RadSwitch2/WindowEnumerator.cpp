@@ -184,10 +184,17 @@ namespace
         return GetProcessAumid(pid);
     }
 
+    // Icons of packaged apps by AUMID (see GetPackagedAppIcon). Cleared by ClearIconCache.
+    std::unordered_map<std::wstring, ImageSource>& PackagedAppIconCache()
+    {
+        static std::unordered_map<std::wstring, ImageSource> cache;
+        return cache;
+    }
+
     // The app's icon as shown in Start / the taskbar, via the shell's Apps folder.
     ImageSource GetPackagedAppIcon(std::wstring const& aumid)
     {
-        static std::unordered_map<std::wstring, ImageSource> cache;
+        auto& cache = PackagedAppIconCache();
         if (auto it = cache.find(aumid); it != cache.end())
             return it->second;
 
@@ -319,5 +326,10 @@ namespace WindowEnumerator
         {
         }
         return nullptr;
+    }
+
+    void ClearIconCache()
+    {
+        PackagedAppIconCache().clear();
     }
 }
