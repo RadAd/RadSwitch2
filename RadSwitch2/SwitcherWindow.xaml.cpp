@@ -79,7 +79,9 @@ namespace winrt::RadSwitch2::implementation
         m_hook.OnClearFilter = [this] { m_dispatcher.TryEnqueue([this] { m_filter.clear(); ApplyFilter(); }); };
         m_hook.Install();
 
-        m_tray = std::make_unique<TrayIcon>(m_hwnd, L"RadSwitch2", [this] { ExitApp(); });
+        // Exit is queued: ExitApp destroys the TrayIcon, which mustn't happen while its menu code (which calls
+        // this) is still running.
+        m_tray = std::make_unique<TrayIcon>(m_hwnd, L"RadSwitch2", [this] { m_dispatcher.TryEnqueue([this] { ExitApp(); }); });
 
         // Lets a second "RadSwitch2.exe --show" ask this instance to open its list.
         SetWindowSubclass(m_hwnd, &SwitcherWindow::WindowSubclassProc, ShowListSubclassId, reinterpret_cast<DWORD_PTR>(this));
@@ -124,8 +126,9 @@ namespace winrt::RadSwitch2::implementation
 
     bool SwitcherWindow::SignalRunningInstance(InstanceRequest request)
     {
-        // Find the running instance's (hidden) switcher window: titled "RadSwitch2" and owned by a
-        // process with the same executable name as this one. For Exit (used by the installer) it must
+        // Find the running instance's (hidden) switcher window: a WinUI window titled "RadSwitch2" and owned by a
+        // process with the same executable name as this one. The class is checked too, because a crashed
+        // instance's error message box (see CrashLog) has the same title. For Exit (used by the installer) it must
         // be the same executable path, so only the copy being upgraded/uninstalled is closed - not,
         // say, a development build running from elsewhere.
         std::wstring selfPath = ProcessImagePath(GetCurrentProcessId());
@@ -138,6 +141,10 @@ namespace winrt::RadSwitch2::implementation
             wchar_t title[64]{};
             GetWindowTextW(hwnd, title, ARRAYSIZE(title));
             if (wcscmp(title, WindowTitle) != 0)
+                return TRUE;
+            wchar_t className[64]{};
+            GetClassNameW(hwnd, className, ARRAYSIZE(className));
+            if (wcscmp(className, L"WinUIDesktopWin32WindowClass") != 0)
                 return TRUE;
 
             DWORD pid = 0;
@@ -357,6 +364,9 @@ namespace winrt::RadSwitch2::implementation
 
     void SwitcherWindow::ExitApp()
     {
+        // Can be queued twice, e.g. the tray menu's Exit and the installer's --exit together.
+        if (m_exiting)
+            return;
         m_exiting = true;
         RemoveWindowSubclass(m_hwnd, &SwitcherWindow::WindowSubclassProc, ShowListSubclassId);
         m_hook.Uninstall();

@@ -221,7 +221,10 @@ namespace
             }
         }
 
-        cache.emplace(aumid, image);
+        // Only remember icons that loaded: a failure may be temporary (an app just installed, the shell busy),
+        // so it's tried again next time rather than leaving the app without its icon until RadSwitch2 restarts.
+        if (image)
+            cache.emplace(aumid, image);
         return image;
     }
 

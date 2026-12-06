@@ -170,7 +170,9 @@ jobs:
           printf 'Attaching %s\n' "${files[@]}"
 
           if gh release view "$TAG" > /dev/null 2>&1; then
-            # Remove files this run doesn't make (e.g. from a renamed or dropped build), then replace the rest.
+            # Replace the files first, then remove those this run doesn't make (e.g. from a renamed or dropped build),
+            # so a failed upload never leaves the release with fewer files than it had.
+            gh release upload "$TAG" "${files[@]}" --clobber
             names=$(printf '%s\n' "${files[@]##*/}")
             gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
               if ! grep -qxF -- "$asset" <<< "$names"; then
@@ -178,7 +180,6 @@ jobs:
                 gh release delete-asset "$TAG" "$asset" --yes
               fi
             done
-            gh release upload "$TAG" "${files[@]}" --clobber
             gh release edit "$TAG" --prerelease="$PRERELEASE"
           else
             gh release create "$TAG" "${files[@]}" --verify-tag --title "RadSwitch2 $TAG" --generate-notes \
