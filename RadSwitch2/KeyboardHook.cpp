@@ -44,9 +44,16 @@ LRESULT CALLBACK KeyboardHook::HookProc(int nCode, WPARAM wParam, LPARAM lParam)
     return CallNextHookEx(nullptr, nCode, wParam, lParam);
 }
 
-// Converts a key press to the character it types with the current layout and Shift/Caps Lock,
+void KeyboardHook::BeginSession()
+{
+    m_filterLength = 0;
+    HWND foreground = GetForegroundWindow();
+    m_layout = foreground ? GetKeyboardLayout(GetWindowThreadProcessId(foreground, nullptr)) : nullptr;
+}
+
+// Converts a key press to the character it types with the layout noted by BeginSession and Shift/Caps Lock,
 // ignoring Alt (which is usually held while the list is open). Returns false for non-printing keys.
-bool KeyboardHook::TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch)
+bool KeyboardHook::TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch) const
 {
     BYTE state[256]{};
     if (GetAsyncKeyState(VK_SHIFT) & 0x8000)
@@ -54,7 +61,7 @@ bool KeyboardHook::TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch)
     if (GetKeyState(VK_CAPITAL) & 0x0001)
         state[VK_CAPITAL] = 0x01;
 
-    HKL layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
+    HKL layout = m_layout ? m_layout : GetKeyboardLayout(0);
 
     wchar_t buffer[4]{};
     // Flag 0x4: don't change the system's keyboard state (e.g. pending dead keys).
@@ -69,6 +76,40 @@ bool KeyboardHook::TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch)
 // Returns true if the key should be swallowed.
 bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
 {
+    DWORD vk = info.vkCode;
+
+    if (up)
+    {
+        // The key-up of a key-down that was swallowed is swallowed too, whether or not the list is still open.
+        if (vk < 256 && m_swallowedDown.test(vk))
+        {
+            m_swallowedDown.reset(vk);
+            return true;
+        }
+
+        // Releasing Alt picks the selected window (unless the list was opened without Alt, e.g. by --show).
+        if ((vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) && Active && !Sticky)
+        {
+            Active = false;
+            if (OnCommit) OnCommit();
+        }
+        return false; // always let Windows see Alt so its key state stays correct
+    }
+
+    if (!down)
+        return false;
+
+    bool swallow = HandleKeyDown(info);
+    // A key-down that isn't swallowed also forgets an earlier swallowed one of the same key, whose key-up the
+    // hook may have missed: its key-up now belongs to this key-down and must get through.
+    if (vk < 256)
+        m_swallowedDown.set(vk, swallow);
+    return swallow;
+}
+
+// Returns true if the key-down should be swallowed.
+bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
+{
     auto invoke = [](auto const& fn, auto... args) { if (fn) fn(args...); };
 
     DWORD vk = info.vkCode;
@@ -77,13 +118,13 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
     switch (vk)
     {
     case VK_TAB:
-        if (down && (altDown || (Active && Sticky)))
+        if (altDown || (Active && Sticky))
         {
             bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             if (!Active)
             {
                 Active = true;
-                ResetFilter();
+                BeginSession();
                 invoke(OnShow, shift);
             }
             else
@@ -92,39 +133,31 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
             }
             return true;
         }
-        return up && Active; // swallow the matching Tab key-up
+        return false;
 
     case VK_MENU:
     case VK_LMENU:
     case VK_RMENU:
-        if (up && Active && !Sticky)
-        {
-            Active = false;
-            invoke(OnCommit);
-        }
-        return false; // always let Windows see Alt so its key state stays correct
+        return false;
 
     case VK_ESCAPE:
         if (!Active) return false;
-        if (down)
+        if (m_filterLength > 0)
         {
-            if (m_filterLength > 0)
-            {
-                // First Escape clears the filter; the next one closes the list.
-                m_filterLength = 0;
-                invoke(OnClearFilter);
-            }
-            else
-            {
-                Active = false;
-                invoke(OnCancel);
-            }
+            // First Escape clears the filter; the next one closes the list.
+            m_filterLength = 0;
+            invoke(OnClearFilter);
+        }
+        else
+        {
+            Active = false;
+            invoke(OnCancel);
         }
         return true;
 
     case VK_BACK:
         if (!Active) return false;
-        if (down && m_filterLength > 0)
+        if (m_filterLength > 0)
         {
             --m_filterLength;
             invoke(OnBackspace);
@@ -133,45 +166,33 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
 
     case VK_RETURN:
         if (!Active) return false;
-        if (down)
-        {
-            Active = false;
-            invoke(OnCommit);
-        }
+        Active = false;
+        invoke(OnCommit);
         return true;
 
     case VK_UP:
     case VK_LEFT:
         if (!Active) return false;
-        if (down) invoke(OnMove, -1);
+        invoke(OnMove, -1);
         return true;
 
     case VK_DOWN:
     case VK_RIGHT:
         if (!Active) return false;
-        if (down) invoke(OnMove, 1);
+        invoke(OnMove, 1);
         return true;
     }
 
     // Any other printable key typed while the list is open goes into the filter.
-    if (Active && vk < 256)
+    if (Active)
     {
-        if (down)
+        bool ctrlOrWin = (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_LWIN) & 0x8000) ||
+                         (GetAsyncKeyState(VK_RWIN) & 0x8000);
+        wchar_t ch = 0;
+        if (!ctrlOrWin && TranslateToChar(vk, info.scanCode, ch))
         {
-            bool ctrlOrWin = (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_LWIN) & 0x8000) ||
-                             (GetAsyncKeyState(VK_RWIN) & 0x8000);
-            wchar_t ch = 0;
-            if (!ctrlOrWin && TranslateToChar(vk, info.scanCode, ch))
-            {
-                ++m_filterLength;
-                m_swallowedDown.set(vk);
-                invoke(OnChar, ch);
-                return true;
-            }
-        }
-        else if (up && m_swallowedDown.test(vk))
-        {
-            m_swallowedDown.reset(vk);
+            ++m_filterLength;
+            invoke(OnChar, ch);
             return true;
         }
     }

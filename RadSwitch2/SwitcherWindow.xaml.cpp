@@ -225,7 +225,7 @@ namespace winrt::RadSwitch2::implementation
             // No Alt key involved: let the hook handle Tab/arrows/Enter/Escape until the list closes.
             m_hook.Active = true;
             m_hook.Sticky = true;
-            m_hook.ResetFilter();
+            m_hook.BeginSession();
         }
         else
         {
@@ -260,6 +260,13 @@ namespace winrt::RadSwitch2::implementation
         m_visible = true;
         Activate();
         Win32::ForceForeground(m_hwnd);
+
+        // Opened without Alt (--show), the list takes every key until it closes, and it closes when it loses
+        // the focus. If Windows didn't let it come to the front, it never had the focus to lose: it would sit
+        // there unfocused, taking the keys meant for the window the user is typing in. So don't show it.
+        // (With Alt held this can't happen: releasing Alt closes it.)
+        if (sticky && GetForegroundWindow() != m_hwnd)
+            HideSwitcher();
     }
 
     void SwitcherWindow::ApplyFilter()

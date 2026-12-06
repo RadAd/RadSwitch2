@@ -322,28 +322,25 @@ begin
 end;
 #endif
 
-// Before installing:
-//  - if the other variant (self-contained / framework) is installed, uninstall it silently first, so its
-//    files - e.g. the self-contained runtime DLLs - don't linger in the install folder;
-//  - otherwise ask a running copy to exit so its files aren't in use ("--exit" waits until it has quit,
-//    and does nothing if none is running).
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7BE827C8-87BF-47F1-9AA3-DACA13F461FC}_is1';
+
+// Silently uninstalls the copy of {#AppName} registered under RootKey (HKLM: for all users, HKCU: for the current
+// user), if there is one. Returns '' when there's none or it was removed, otherwise a message saying it wasn't.
+// The uninstaller asks for administrator rights itself (a Windows prompt) when the copy is installed for all users.
+function UninstallCopy(RootKey: Integer; Description: String): String;
 var
-  ExistingExe, InstalledVariant, Uninstaller: String;
+  Uninstaller: String;
   ResultCode, I: Integer;
 begin
   Result := '';
-  ExistingExe := ExpandConstant('{app}\{#AppExe}');
-  if FileExists(ExistingExe) then
-    Exec(ExistingExe, '--exit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-
-  if RegQueryStringValue(HKA, 'Software\{#AppName}', 'InstalledVariant', InstalledVariant) and
-     (CompareText(InstalledVariant, '{#Variant}') <> 0) and
-     RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7BE827C8-87BF-47F1-9AA3-DACA13F461FC}_is1',
-                         'UninstallString', Uninstaller) then
+  if not RegQueryStringValue(RootKey, UninstallKey, 'UninstallString', Uninstaller) then
+    exit;
+  Uninstaller := RemoveQuotes(Uninstaller);
+  Log('Uninstalling ' + Description + ' first: ' + Uninstaller);
+  // ShellExec rather than Exec, so it works if the uninstaller needs to be started with administrator rights.
+  if ShellExec('', Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
-    Uninstaller := RemoveQuotes(Uninstaller);
-    Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     // The uninstaller hands off to a copy of itself and returns before it has finished; it deletes
     // its own unins*.exe last. Wait for that (up to 30 s) so it can't remove files we're about to install.
     for I := 1 to 60 do
@@ -352,7 +349,43 @@ begin
         break;
       Sleep(500);
     end;
-  end;
+  end
+  else
+    Log('The uninstaller could not be started: ' + SysErrorMessage(ResultCode));
+
+  if RegKeyExists(RootKey, UninstallKey) then
+    Result := '{#AppName} is already installed ' + Description + ', and it could not be removed. ' +
+              'Uninstall it from Settings > Apps > Installed apps, then run this setup again.';
+end;
+
+// Before installing, so only one copy of {#AppName} is ever installed (two would both start at sign-in and
+// compete for Alt+Tab):
+//  - a copy installed for the other scope (all users / current user only) is uninstalled silently first;
+//  - so is the other variant (self-contained / framework) in this scope, so its files - e.g. the self-contained
+//    runtime DLLs - don't linger in the install folder;
+//  - otherwise ask a running copy to exit so its files aren't in use ("--exit" waits until it has quit,
+//    and does nothing if none is running). The uninstallers close their own copies the same way.
+// If a copy can't be removed (e.g. the administrator prompt was declined), setup stops and says so.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExistingExe, InstalledVariant: String;
+  ResultCode: Integer;
+begin
+  ExistingExe := ExpandConstant('{app}\{#AppExe}');
+  if FileExists(ExistingExe) then
+    Exec(ExistingExe, '--exit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
+  // HKA is this install's scope: HKLM when installing for all users, HKCU when for the current user only.
+  if IsAdminInstallMode then
+    Result := UninstallCopy(HKCU, 'for the current user only')
+  else
+    Result := UninstallCopy(HKLM, 'for all users');
+  if Result <> '' then
+    exit;
+
+  if RegQueryStringValue(HKA, 'Software\{#AppName}', 'InstalledVariant', InstalledVariant) and
+     (CompareText(InstalledVariant, '{#Variant}') <> 0) then
+    Result := UninstallCopy(HKA, '(the ' + InstalledVariant + ' version)');
 end;
 
 // Deletes Microsoft.UI.Xaml.Phone.dll's translations, which earlier versions installed into the language
