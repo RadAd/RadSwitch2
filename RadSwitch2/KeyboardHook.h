@@ -55,7 +55,7 @@ private:
     static LRESULT CALLBACK HookProc(int nCode, WPARAM wParam, LPARAM lParam);
     void ThreadMain(std::promise<DWORD>& installed);
     bool HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up);
-    bool HandleKeyDown(KBDLLHOOKSTRUCT const& info);
+    bool HandleKeyDown(KBDLLHOOKSTRUCT const& info, bool& startedSession);
     void BeginSession();
     void Fail(winrt::hstring const& message, winrt::hresult code) noexcept;
     std::optional<std::wstring> TranslateKey(DWORD vk, DWORD scanCode, bool altGr);

@@ -5,6 +5,9 @@
 
 KeyboardHook* KeyboardHook::s_instance = nullptr;
 
+// Posted to the hook thread to re-read Caps Lock (see BeginSession).
+constexpr UINT RefreshCapsLockMessage = WM_APP;
+
 void KeyboardHook::Install()
 {
     if (m_thread.joinable())
@@ -57,6 +60,17 @@ void KeyboardHook::ThreadMain(std::promise<DWORD>& installed)
     // Windows calls HookProc from inside GetMessage, on this thread.
     while (GetMessageW(&msg, nullptr, 0, 0) > 0)
     {
+        if (msg.hwnd == nullptr && msg.message == RefreshCapsLockMessage)
+        {
+            // Not under m_mutex: AttachThreadInput can deliver messages to this thread, including HookProc calls,
+            // which take it.
+            if (auto capsLock = ReadCapsLock())
+            {
+                std::lock_guard lock{ m_mutex };
+                m_capsLock = *capsLock;
+            }
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -139,9 +153,10 @@ void KeyboardHook::BeginSession()
     HWND foreground = GetForegroundWindow();
     m_layout = foreground ? GetKeyboardLayout(GetWindowThreadProcessId(foreground, nullptr)) : nullptr;
     // Corrects the Caps Lock that HandleKey follows, in case a change was missed (e.g. turned off with Shift, on
-    // keyboards set up that way).
-    if (auto capsLock = ReadCapsLock())
-        m_capsLock = *capsLock;
+    // keyboards set up that way). Done by the hook thread's message loop, after m_mutex is released: reading it
+    // (AttachThreadInput) can deliver messages to the calling thread, whose handlers may take m_mutex again -
+    // e.g. HookProc on the hook thread, or the window's deactivation (Stop) on the UI thread.
+    PostThreadMessageW(m_threadId, RefreshCapsLockMessage, 0, 0);
 }
 
 // Caps Lock as the app in front sees it, or nothing if that can't be read. GetKeyState on its own reports the
@@ -233,8 +248,9 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
 {
     DWORD vk = info.vkCode;
     // Held only while deciding: the UI thread takes it just as briefly (StartSticky, Stop), and the callbacks
-    // only queue work, so it's never held for long.
-    std::lock_guard lock{ m_mutex };
+    // only queue work, so it's never held for long. Nothing called while it's held may deliver messages to this
+    // thread (SendInput, AttachThreadInput, SendMessage...): a HookProc call delivered that way would lock it again.
+    std::unique_lock lock{ m_mutex };
 
     // Caps Lock is followed even when pressed by other software (injected), since it toggles all the same.
     if (vk == VK_CAPITAL)
@@ -272,16 +288,26 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
     if (!down)
         return false;
 
-    bool swallow = HandleKeyDown(info);
+    bool startedSession = false;
+    bool swallow = HandleKeyDown(info, startedSession);
     // A key-down that isn't swallowed also forgets an earlier swallowed one of the same key, whose key-up the
     // hook may have missed: its key-up now belongs to this key-down and must get through.
     if (vk < 256)
         m_swallowedDown.set(vk, swallow);
+    lock.unlock();
+
+    if (startedSession)
+    {
+        // Stops the eventual Alt key-up from opening the menu bar of the app that has focus. Sent now, not by the
+        // UI thread when it shows the list: Alt may be released before then. Injected keys go in the input queue
+        // after this Tab, so the app sees one between Alt's down and up.
+        Win32::SendDummyKey();
+    }
     return swallow;
 }
 
-// Returns true if the key-down should be swallowed.
-bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
+// Returns true if the key-down should be swallowed. Sets startedSession if Alt+Tab opened the list.
+bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info, bool& startedSession)
 {
     auto invoke = [](auto const& fn, auto... args) { if (fn) fn(args...); };
 
@@ -296,10 +322,7 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
             bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             if (!m_active)
             {
-                // Stops the eventual Alt key-up from opening the menu bar of the app that has focus. Sent now, not
-                // by the UI thread when it shows the list: Alt may be released before then. Injected keys go
-                // in the input queue after this Tab, so the app sees one between Alt's down and up.
-                Win32::SendDummyKey();
+                startedSession = true;
                 m_active = true;
                 // Ctrl+Alt+Tab opens a list that stays open once the keys are released, as Windows' own does.
                 m_sticky = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
