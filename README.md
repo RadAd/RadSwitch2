@@ -1,6 +1,7 @@
 # RadSwitch2
 
 [![Build](https://github.com/RadAd/RadSwitch2/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/RadAd/RadSwitch2/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/RadAd/RadSwitch2)](https://github.com/RadAd/RadSwitch2/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![Architectures](https://img.shields.io/badge/arch-x64%20%7C%20x86%20%7C%20ARM64-555555)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
