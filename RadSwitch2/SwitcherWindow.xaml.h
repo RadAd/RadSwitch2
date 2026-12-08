@@ -34,8 +34,9 @@ namespace winrt::RadSwitch2::implementation
                                                    UINT_PTR id, DWORD_PTR refData);
 
         void ConfigureAppWindow();
-        // session: the hook session that Alt+Tab started (not used when sticky, which starts its own).
-        void ShowSwitcher(bool backward, bool sticky = false, uint64_t session = 0);
+        // sticky: the list stays open until Enter, a click or Escape (see KeyboardHook::StartSticky).
+        // session: the hook session that Alt+Tab started, or 0 to start a sticky one here (--show).
+        void ShowSwitcher(bool backward, bool sticky, uint64_t session);
         void PositionWindow(HWND foreground, uint32_t itemCount);
         void ApplyFilter();
         void MoveSelection(int delta);

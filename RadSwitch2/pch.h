@@ -15,11 +15,13 @@
 // Undefine GetCurrentTime macro to prevent conflict with Storyboard::GetCurrentTime
 #undef GetCurrentTime
 
+#include <array>
 #include <bitset>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>

@@ -24,6 +24,7 @@ private:
     std::function<void()> m_onExit;
     UINT m_taskbarCreatedMessage;
     bool m_menuOpen = false;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // false once destroyed (see ShowMenu)
 
     // The open About box, if any.
     struct AboutState

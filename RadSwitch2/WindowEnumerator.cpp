@@ -14,6 +14,21 @@ namespace
         return buffer;
     }
 
+    // The window that stands for the app whose root owner (top of the chain of owners) is `root`: the root's last
+    // active popup (an owned window), followed on through popups that are hidden, ending at the first visible one.
+    HWND LastVisiblePopup(HWND root)
+    {
+        HWND walk = root;
+        for (int i = 0; i < 16; ++i) // a chain of owners is short; the limit only guards against a loop
+        {
+            HWND popup = GetLastActivePopup(walk);
+            if (popup == walk || IsWindowVisible(popup))
+                return popup;
+            walk = popup;
+        }
+        return walk;
+    }
+
     bool IsAltTabWindow(HWND hwnd)
     {
         if (!IsWindowVisible(hwnd) || GetWindowTextLengthW(hwnd) == 0)
@@ -27,7 +42,15 @@ namespace
             if ((exStyle & WS_EX_TOOLWINDOW) || (exStyle & WS_EX_NOACTIVATE))
                 return false;
             if (GetWindow(hwnd, GW_OWNER) != nullptr)
-                return false;
+            {
+                // An owned window (a dialog, say) is normally part of its owner's entry. But some frameworks (e.g.
+                // Delphi, older WinForms setups) make the main window owned by a hidden window, so it's listed when
+                // the root owner is hidden - as Windows' own Alt+Tab does - and only the one window that app last
+                // activated, so the app has a single entry rather than one per dialog.
+                HWND root = GetAncestor(hwnd, GA_ROOTOWNER);
+                if (IsWindowVisible(root) || LastVisiblePopup(root) != hwnd)
+                    return false;
+            }
         }
 
         // Cloaked windows: suspended UWP apps, windows on other virtual desktops, etc.

@@ -55,8 +55,11 @@ namespace winrt::RadSwitch2::implementation
         bool showList = HasSwitch(L"show");
 
         // Only one instance should own the Alt+Tab keyboard hook.
-        m_singleInstanceMutex.reset(CreateMutexW(nullptr, TRUE, L"Local\\RadSwitch2.SingleInstance"));
-        if (GetLastError() == ERROR_ALREADY_EXISTS)
+        HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\RadSwitch2.SingleInstance");
+        DWORD error = GetLastError();
+        m_singleInstanceMutex.reset(mutex);
+        // Access is denied when the running instance is elevated and this one isn't: it exists all the same.
+        if (error == ERROR_ALREADY_EXISTS || (!mutex && error == ERROR_ACCESS_DENIED))
         {
             // Already running: "RadSwitch2.exe --show" asks that instance to open its list.
             if (showList)

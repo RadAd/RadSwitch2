@@ -72,7 +72,7 @@ namespace winrt::RadSwitch2::implementation
 
         // These are called on the hook's own thread and must return quickly, so they only queue the work onto the
         // UI thread. The queue keeps their order, so e.g. a quick Alt+Tab, Tab, release is shown, moved, then picked.
-        m_hook.OnShow = [this](bool backward, uint64_t session) { m_dispatcher.TryEnqueue([this, backward, session] { ShowSwitcher(backward, false, session); }); };
+        m_hook.OnShow = [this](bool backward, bool sticky, uint64_t session) { m_dispatcher.TryEnqueue([this, backward, sticky, session] { ShowSwitcher(backward, sticky, session); }); };
         m_hook.OnMove = [this](int delta) { m_dispatcher.TryEnqueue([this, delta] { MoveSelection(delta); }); };
         m_hook.OnCommit = [this] { m_dispatcher.TryEnqueue([this] { Commit(); }); };
         m_hook.OnCancel = [this] { m_dispatcher.TryEnqueue([this] { HideSwitcher(); }); };
@@ -138,7 +138,7 @@ namespace winrt::RadSwitch2::implementation
     void SwitcherWindow::ShowStickyList()
     {
         // Queue it so it also works when called during startup, before the window is fully set up.
-        m_dispatcher.TryEnqueue([this] { ShowSwitcher(false, true); });
+        m_dispatcher.TryEnqueue([this] { ShowSwitcher(false, true, 0); });
     }
 
     bool SwitcherWindow::SignalRunningInstance(InstanceRequest request)
@@ -237,9 +237,10 @@ namespace winrt::RadSwitch2::implementation
             return;
         }
 
-        // Sticky: no Alt key involved, so let the hook handle Tab/arrows/Enter/Escape until the list closes.
-        // Otherwise the hook started a session for this Alt+Tab (and has already sent Win32::SendDummyKey).
-        m_hookSession = sticky ? m_hook.StartSticky() : session;
+        // Opened by the hook (Alt+Tab), it has started a session for this list (and has already sent
+        // Win32::SendDummyKey). Otherwise (--show) no Alt key is involved, so let the hook handle
+        // Tab/arrows/Enter/Escape until the list closes.
+        m_hookSession = session ? session : m_hook.StartSticky();
 
         HWND foreground = GetForegroundWindow();
 
@@ -268,9 +269,9 @@ namespace winrt::RadSwitch2::implementation
         Activate();
         Win32::ForceForeground(m_hwnd);
 
-        // Opened without Alt (--show), the list takes every key until it closes, and it closes when it loses
-        // the focus. If Windows didn't let it come to the front, it never had the focus to lose: it would sit
-        // there unfocused, taking the keys meant for the window the user is typing in. So don't show it.
+        // A sticky list (--show, Ctrl+Alt+Tab) takes every key until it closes, and it closes when it loses the
+        // focus. If Windows didn't let it come to the front, it never had the focus to lose: it would sit there
+        // unfocused, taking the keys meant for the window the user is typing in. So don't show it.
         // (With Alt held this can't happen: releasing Alt closes it.)
         if (sticky && GetForegroundWindow() != m_hwnd)
             HideSwitcher();

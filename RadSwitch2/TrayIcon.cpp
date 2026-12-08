@@ -24,11 +24,20 @@ TrayIcon::TrayIcon(HWND hwnd, std::wstring tooltip, std::function<void()> onExit
       m_taskbarCreatedMessage(RegisterWindowMessageW(L"TaskbarCreated"))
 {
     SetWindowSubclass(m_hwnd, &TrayIcon::SubclassProc, SubclassId, reinterpret_cast<DWORD_PTR>(this));
+    // If this app runs elevated, Windows blocks Explorer's TaskbarCreated (Explorer isn't elevated), and the icon
+    // wouldn't come back after Explorer restarts.
+    ChangeWindowMessageFilterEx(m_hwnd, m_taskbarCreatedMessage, MSGFLT_ALLOW, nullptr);
     AddIcon();
 }
 
 TrayIcon::~TrayIcon()
 {
+    // Exiting (e.g. by the installer's --exit, handled inside the menu's message loop) while the menu is open: close
+    // it, and tell ShowMenu, still running further up the stack, not to touch this object when it returns.
+    *m_alive = false;
+    if (m_menuOpen)
+        EndMenu();
+
     // Exiting (from the menu or the installer) while the About box is open: close it, and tell
     // ShowAbout, still running further up the stack, not to touch this object when it returns.
     if (m_about)
@@ -103,9 +112,16 @@ void TrayIcon::ShowMenu(POINT pt)
 
     SetForegroundWindow(m_hwnd); // required so the menu closes when clicking elsewhere
 
+    // The menu runs its own message loop, in which this TrayIcon can be destroyed (see ~TrayIcon).
+    std::shared_ptr<bool> alive = m_alive;
+    HWND hwnd = m_hwnd;
     UINT cmd = static_cast<UINT>(TrackPopupMenu(menu.get(), TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-                                                pt.x, pt.y, 0, m_hwnd, nullptr));
+                                                pt.x, pt.y, 0, hwnd, nullptr));
+    // As the documentation for notification-area menus asks: lets the menu work properly the next time it's opened.
+    PostMessageW(hwnd, WM_NULL, 0, 0);
     menu.reset();
+    if (!*alive)
+        return;
     m_menuOpen = false; // before ShowAbout, which keeps running if this TrayIcon is destroyed
 
     if (cmd == AboutCommand)

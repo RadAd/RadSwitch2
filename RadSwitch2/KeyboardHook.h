@@ -24,7 +24,8 @@ public:
     // Removes the hook and waits for the hook thread to end. After this no callback is running or will run.
     void Uninstall();
 
-    std::function<void(bool backward, uint64_t session)> OnShow; // first Alt+Tab (true for Alt+Shift+Tab); the new session
+    // First Alt+Tab (backward for Alt+Shift+Tab); sticky for Ctrl+Alt+Tab (see StartSticky); the new session.
+    std::function<void(bool backward, bool sticky, uint64_t session)> OnShow;
     std::function<void(int delta)> OnMove;      // Tab / arrows while open
     std::function<void()> OnCommit;             // Alt released or Enter
     std::function<void()> OnCancel;             // Escape with no filter typed
@@ -43,7 +44,7 @@ public:
 
     // The list was opened without Alt held (e.g. via --show): until Stop, the hook takes the navigation keys,
     // plain Tab navigates, and releasing Alt does not pick a window - only Enter, a click or Escape close it.
-    // Returns the new session's number.
+    // Returns the new session's number. (Ctrl+Alt+Tab opens a sticky list too, from the hook.)
     uint64_t StartSticky();
 
     // The list of that session has closed: if it's still the current session, the hook stops taking keys and
@@ -57,7 +58,8 @@ private:
     bool HandleKeyDown(KBDLLHOOKSTRUCT const& info);
     void BeginSession();
     void Fail(winrt::hstring const& message, winrt::hresult code) noexcept;
-    bool TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch) const;
+    std::optional<std::wstring> TranslateKey(DWORD vk, DWORD scanCode, bool altGr);
+    static std::optional<bool> ReadCapsLock();
 
     std::thread m_thread;
     DWORD m_threadId = 0;
@@ -70,11 +72,13 @@ private:
     bool m_sticky = false;                  // see StartSticky
     int m_filterLength = 0;                 // characters typed into the filter, so Escape knows what to do
     HKL m_layout = nullptr;                 // keyboard layout for the filter (see BeginSession)
+    struct DeadKey { DWORD vk; DWORD scanCode; std::array<BYTE, 256> state; };
+    std::optional<DeadKey> m_deadKey;       // an accent key typed into the filter, waiting for the next key
+    bool m_capsLock = false;                // Caps Lock is on (see ThreadMain, HandleKey and BeginSession)
+    bool m_capsLockDown = false;            // Caps Lock is held, so auto-repeat doesn't toggle m_capsLock
 
     // Hook thread only.
     // Keys whose last key-down was swallowed, so their key-up is swallowed too - even once the list has closed
     // (Enter, Escape) - and the window that's then in front doesn't get a key-up without a key-down.
     std::bitset<256> m_swallowedDown;
-    bool m_capsLock = false;                // Caps Lock is on (see ThreadMain)
-    bool m_capsLockDown = false;            // Caps Lock is held, so auto-repeat doesn't toggle m_capsLock
 };

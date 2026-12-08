@@ -47,8 +47,7 @@ void KeyboardHook::ThreadMain(std::promise<DWORD>& installed)
     MSG msg;
     PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // creates the message queue, for Uninstall's WM_QUIT
 
-    // From here on Caps Lock is followed by watching its key presses (see HandleKey).
-    m_capsLock = (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+    m_capsLock = ReadCapsLock().value_or((GetKeyState(VK_CAPITAL) & 0x0001) != 0);
 
     HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, &KeyboardHook::HookProc, GetModuleHandleW(nullptr), 0);
     installed.set_value(hook ? ERROR_SUCCESS : GetLastError());
@@ -72,25 +71,14 @@ LRESULT CALLBACK KeyboardHook::HookProc(int nCode, WPARAM wParam, LPARAM lParam)
         bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
         bool up = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
 
-        // Caps Lock is followed even when pressed by other software (injected), since it toggles all the same.
-        if (info->vkCode == VK_CAPITAL)
+        try
         {
-            if (down && !self->m_capsLockDown)
-                self->m_capsLock = !self->m_capsLock; // not on auto-repeat
-            self->m_capsLockDown = down;
+            if (self->HandleKey(*info, down, up))
+                return 1; // swallow the key
         }
-
-        if ((info->flags & LLKHF_INJECTED) == 0)
+        catch (...)
         {
-            try
-            {
-                if (self->HandleKey(*info, down, up))
-                    return 1; // swallow the key
-            }
-            catch (...)
-            {
-                self->Fail(winrt::to_message(), winrt::to_hresult());
-            }
+            self->Fail(winrt::to_message(), winrt::to_hresult());
         }
     }
 
@@ -139,6 +127,7 @@ void KeyboardHook::Stop(uint64_t session)
     m_active = false;
     m_sticky = false;
     m_filterLength = 0;
+    m_deadKey.reset();
 }
 
 // Called with m_mutex held, when the list opens: starts a new session.
@@ -146,31 +135,97 @@ void KeyboardHook::BeginSession()
 {
     ++m_session;
     m_filterLength = 0;
+    m_deadKey.reset();
     HWND foreground = GetForegroundWindow();
     m_layout = foreground ? GetKeyboardLayout(GetWindowThreadProcessId(foreground, nullptr)) : nullptr;
+    // Corrects the Caps Lock that HandleKey follows, in case a change was missed (e.g. turned off with Shift, on
+    // keyboards set up that way).
+    if (auto capsLock = ReadCapsLock())
+        m_capsLock = *capsLock;
 }
 
-// Converts a key press to the character it types with the layout noted by BeginSession and Shift/Caps Lock,
-// ignoring Alt (which is usually held while the list is open). Returns false for non-printing keys.
-bool KeyboardHook::TranslateToChar(DWORD vk, DWORD scanCode, wchar_t& ch) const
+// Caps Lock as the app in front sees it, or nothing if that can't be read. GetKeyState on its own reports the
+// calling thread's view of the keyboard, which only follows keys that thread receives - neither the hook thread nor
+// the UI thread (while hidden) receives any - so it borrows the foreground thread's view for a moment.
+std::optional<bool> KeyboardHook::ReadCapsLock()
 {
-    BYTE state[256]{};
+    HWND foreground = GetForegroundWindow();
+    DWORD self = GetCurrentThreadId();
+    DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    if (thread == self)
+        return (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+    if (!thread || !AttachThreadInput(self, thread, TRUE))
+        return std::nullopt;
+    bool on = (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+    AttachThreadInput(self, thread, FALSE);
+    return on;
+}
+
+// The text a key press types into the filter, with the layout noted by BeginSession, Shift, Caps Lock and AltGr,
+// ignoring Alt (which is usually held while the list is open). Nothing for a key that doesn't type (it then isn't
+// swallowed); an empty string for an accent key (dead key), which is kept to combine with the next key.
+std::optional<std::wstring> KeyboardHook::TranslateKey(DWORD vk, DWORD scanCode, bool altGr)
+{
+    DeadKey key{ vk, scanCode, {} };
     if (GetAsyncKeyState(VK_SHIFT) & 0x8000)
-        state[VK_SHIFT] = 0x80;
+        key.state[VK_SHIFT] = 0x80;
     // Not GetKeyState: that is this thread's view of the keyboard, which may not follow keys it never receives.
     if (m_capsLock)
-        state[VK_CAPITAL] = 0x01;
+        key.state[VK_CAPITAL] = 0x01;
+    if (altGr)
+        key.state[VK_CONTROL] = key.state[VK_LCONTROL] = key.state[VK_MENU] = key.state[VK_RMENU] = 0x80;
 
     HKL layout = m_layout ? m_layout : GetKeyboardLayout(0);
+    auto toUnicode = [&](DeadKey const& k, UINT flags, wchar_t (&buffer)[8])
+    {
+        return ToUnicodeEx(k.vk, k.scanCode, k.state.data(), buffer, ARRAYSIZE(buffer), flags, layout);
+    };
 
-    wchar_t buffer[4]{};
-    // Flag 0x4: don't change the system's keyboard state (e.g. pending dead keys).
-    int count = ToUnicodeEx(vk, scanCode, state, buffer, ARRAYSIZE(buffer), 0x4, layout);
-    if (count != 1 || buffer[0] < 0x20 || buffer[0] == 0x7F)
-        return false;
+    // Flag 0x4: don't change the system's keyboard state (its pending accent, if any).
+    wchar_t buffer[8]{};
+    int count = toUnicode(key, 0x4, buffer);
+    if (count < 0)
+    {
+        if (m_deadKey)
+            m_deadKey.reset(); // a second accent: let it be typed as itself below
+        else
+        {
+            m_deadKey = key;
+            return std::wstring{};
+        }
+    }
+    else if (count == 0)
+    {
+        return std::nullopt;
+    }
 
-    ch = buffer[0];
-    return true;
+    if (m_deadKey)
+    {
+        // Replays the accent and this key without flag 0x4, so Windows combines them ("´" then "e" makes "é", or
+        // gives both if they don't combine). Both keys were swallowed, so the only pending accent this creates is
+        // the one used up by the second call.
+        wchar_t ignored[8]{};
+        toUnicode(*m_deadKey, 0, ignored);
+        count = toUnicode(key, 0, buffer);
+        if (count < 0)
+            toUnicode(DeadKey{ VK_SPACE, MapVirtualKeyExW(VK_SPACE, MAPVK_VK_TO_VSC, layout), {} }, 0, ignored); // clear it
+        m_deadKey.reset();
+    }
+    else if (count < 0)
+    {
+        // An accent typed twice: the spacing accent itself.
+        count = 1;
+    }
+
+    std::wstring text;
+    for (int i = 0; i < std::min(count, static_cast<int>(ARRAYSIZE(buffer))); ++i)
+    {
+        if (buffer[i] >= 0x20 && buffer[i] != 0x7F)
+            text.push_back(buffer[i]);
+    }
+    if (text.empty())
+        return std::nullopt;
+    return text;
 }
 
 // Returns true if the key should be swallowed. Runs on the hook thread.
@@ -181,6 +236,18 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
     // only queue work, so it's never held for long.
     std::lock_guard lock{ m_mutex };
 
+    // Caps Lock is followed even when pressed by other software (injected), since it toggles all the same.
+    if (vk == VK_CAPITAL)
+    {
+        if (down && !m_capsLockDown)
+            m_capsLock = !m_capsLock; // not on auto-repeat
+        m_capsLockDown = down;
+    }
+
+    // Keys sent by software (including this app's own, e.g. Win32::SendDummyKey) are left alone.
+    if (info.flags & LLKHF_INJECTED)
+        return false;
+
     if (up)
     {
         // The key-up of a key-down that was swallowed is swallowed too, whether or not the list is still open.
@@ -190,8 +257,11 @@ bool KeyboardHook::HandleKey(KBDLLHOOKSTRUCT const& info, bool down, bool up)
             return true;
         }
 
-        // Releasing Alt picks the selected window (unless the list was opened without Alt, e.g. by --show).
-        if ((vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) && m_active && !m_sticky)
+        // Releasing Alt picks the selected window (unless the list was opened without Alt, e.g. by --show) - once
+        // neither Alt key is held, so the right Alt (AltGr) can be used to type into the filter while the left is held.
+        bool isAlt = vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU;
+        int otherAlt = vk == VK_LMENU ? VK_RMENU : vk == VK_RMENU ? VK_LMENU : 0;
+        if (isAlt && m_active && !m_sticky && !(otherAlt && (GetAsyncKeyState(otherAlt) & 0x8000)))
         {
             m_active = false;
             if (OnCommit) OnCommit();
@@ -231,8 +301,10 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
                 // in the input queue after this Tab, so the app sees one between Alt's down and up.
                 Win32::SendDummyKey();
                 m_active = true;
+                // Ctrl+Alt+Tab opens a list that stays open once the keys are released, as Windows' own does.
+                m_sticky = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
                 BeginSession();
-                invoke(OnShow, shift, m_session);
+                invoke(OnShow, shift, m_sticky, m_session);
             }
             else
             {
@@ -249,7 +321,11 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
 
     case VK_ESCAPE:
         if (!m_active) return false;
-        if (m_filterLength > 0)
+        if (m_deadKey)
+        {
+            m_deadKey.reset(); // drops an accent typed but not yet used
+        }
+        else if (m_filterLength > 0)
         {
             // First Escape clears the filter; the next one closes the list.
             m_filterLength = 0;
@@ -264,7 +340,11 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
 
     case VK_BACK:
         if (!m_active) return false;
-        if (m_filterLength > 0)
+        if (m_deadKey)
+        {
+            m_deadKey.reset();
+        }
+        else if (m_filterLength > 0)
         {
             --m_filterLength;
             invoke(OnBackspace);
@@ -293,14 +373,21 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info)
     // Any other printable key typed while the list is open goes into the filter.
     if (m_active)
     {
-        bool ctrlOrWin = (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_LWIN) & 0x8000) ||
-                         (GetAsyncKeyState(VK_RWIN) & 0x8000);
-        wchar_t ch = 0;
-        if (!ctrlOrWin && TranslateToChar(vk, info.scanCode, ch))
+        auto held = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+        // AltGr is right Alt plus a left Ctrl that the layout adds; on layouts without AltGr right Alt is plain Alt.
+        bool altGr = held(VK_RMENU) && held(VK_LCONTROL);
+        bool ctrlOrWin = (held(VK_CONTROL) && !altGr) || held(VK_LWIN) || held(VK_RWIN);
+        if (!ctrlOrWin)
         {
-            ++m_filterLength;
-            invoke(OnChar, ch);
-            return true;
+            if (auto text = TranslateKey(vk, info.scanCode, altGr))
+            {
+                for (wchar_t ch : *text)
+                {
+                    ++m_filterLength;
+                    invoke(OnChar, ch);
+                }
+                return true;
+            }
         }
     }
 
