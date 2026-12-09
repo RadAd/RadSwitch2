@@ -43,6 +43,21 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
 
+  <!-- Build output: Bin\<Platform><Configuration>\ in the solution's folder (the repository root), e.g. Bin\x64Release\.
+       Set here, before anything below reads $(OutDir). OutDirWasSpecified tells Visual Studio's own settings that it's
+       been chosen: Microsoft.Cpp.Default.props above decided it hadn't been, and the WinUI app settings would then
+       replace it with the default (<Platform>\<Configuration>\RadSwitch2\). An OutDir given on the command line
+       (msbuild -p:OutDir=...) still wins. When this project is built on its own, without the solution (SolutionDir
+       is then empty, *Undefined* or this project's folder), its parent folder stands in for the solution's. -->
+  <PropertyGroup>
+    <OutputRoot Condition="'$(SolutionDir)'!='' and '$(SolutionDir)'!='*Undefined*' and '$(SolutionDir)'!='$(MSBuildProjectDirectory)\'">$(SolutionDir)</OutputRoot>
+    <OutputRoot Condition="'$(OutputRoot)'==''">$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\'))</OutputRoot>
+    <OutDir>$(OutputRoot)Bin\$(Platform)$(Configuration)\</OutDir>
+    <OutDirWasSpecified>true</OutDirWasSpecified>
+    <!-- Intermediate files: Int\<Platform><Configuration>\ in this project's folder, e.g. RadSwitch2\Int\x64Release\. -->
+    <IntDir>Int\$(Platform)$(Configuration)\</IntDir>
+  </PropertyGroup>
+
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32"><Configuration>Debug</Configuration><Platform>Win32</Platform></ProjectConfiguration>
     <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
@@ -68,7 +83,6 @@
   <PropertyGroup Condition="'$(Configuration)'=='Debug'">
     <!-- F5 opens the list straight away so it can be tested without pressing Alt+Tab. -->
     <LocalDebuggerCommandArguments>--show</LocalDebuggerCommandArguments>
-    <LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)'!='Debug'" Label="Configuration">
     <UseDebugLibraries>false</UseDebugLibraries>
@@ -81,6 +95,12 @@
   <ImportGroup Label="PropertySheets">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
+
+  <!-- F5 starts the app in the solution's folder (the repository root), in every configuration. Set after
+       Microsoft.Cpp.props, whose defaults set it to the project's folder. -->
+  <PropertyGroup>
+    <LocalDebuggerWorkingDirectory>$(OutputRoot)</LocalDebuggerWorkingDirectory>
+  </PropertyGroup>
 
   <ItemDefinitionGroup>
     <ClCompile>

@@ -24,7 +24,7 @@
   #error Inno Setup 6.3 or later is needed (for the x64compatible architecture identifier).
 #endif
 #ifndef SourceDir
-  #error SourceDir must be defined, e.g. /DSourceDir=<repository>\RadSwitch2\x64\Release\stage\RadSwitch2
+  #error SourceDir must be defined, e.g. /DSourceDir=<repository>\RadSwitch2\Int\x64Release\stage\RadSwitch2
 #endif
 #ifndef Platform
   #define Platform "x64"
