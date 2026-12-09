@@ -312,6 +312,7 @@ namespace winrt::RadSwitch2::implementation
             found = m_monitors.insert(m_monitors.end(), start); // a monitor added since EnumDisplayMonitors ran
         m_monitorIndex = static_cast<size_t>(found - m_monitors.begin());
         m_startMonitorIndex = m_monitorIndex;
+        m_startForeground = foreground;
 
         m_filter.clear();
         m_openedBackward = backward;
@@ -404,10 +405,19 @@ namespace winrt::RadSwitch2::implementation
             return;
 
         // With a filter, select the best (first) match. Without one, on the monitor the list opened on, use the
-        // normal Alt+Tab starting point: the previous window (the first is the active one), or the last one for
-        // Alt+Shift+Tab. On another monitor, select its most recently used window.
+        // normal Alt+Tab starting point: the previous window, or the last one for Alt+Shift+Tab. The previous window
+        // is the second one if the first is the window that was active, but the first if the active window isn't
+        // listed (the desktop, the taskbar...). On another monitor, select its most recently used window.
         bool altTabStart = !filtering && m_monitorIndex == m_startMonitorIndex;
-        uint32_t index = !altTabStart ? 0 : (m_openedBackward ? count - 1 : std::min<uint32_t>(1, count - 1));
+        auto first = m_items.GetAt(0).as<RadSwitch2::WindowItem>();
+        // (An active dialog is listed as the window that owns it.)
+        HWND firstHwnd = reinterpret_cast<HWND>(first.Handle());
+        bool firstIsActive = m_startForeground &&
+                             (firstHwnd == m_startForeground || firstHwnd == GetAncestor(m_startForeground, GA_ROOTOWNER));
+        uint32_t index = !altTabStart     ? 0
+                         : m_openedBackward ? count - 1
+                         : firstIsActive    ? std::min<uint32_t>(1, count - 1)
+                                            : 0;
         WindowList().SelectedIndex(static_cast<int32_t>(index));
         WindowList().ScrollIntoView(m_items.GetAt(index));
     }

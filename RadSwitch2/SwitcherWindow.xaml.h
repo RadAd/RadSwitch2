@@ -57,6 +57,7 @@ namespace winrt::RadSwitch2::implementation
         std::vector<HMONITOR> m_monitors;                 // every monitor, left to right
         size_t m_monitorIndex{ 0 };                       // the monitor (in m_monitors) whose windows are listed
         size_t m_startMonitorIndex{ 0 };                  // the monitor the list opened on
+        HWND m_startForeground{};                         // the window that was active when the list opened
         std::wstring m_filter;                            // text typed while the list is open
         bool m_openedBackward{ false };
         KeyboardHook m_hook;
