@@ -307,10 +307,15 @@ namespace winrt::RadSwitch2::implementation
         if (CountOnMonitor(start) == 0)
             start = m_itemMonitors.front();
         m_monitors = MonitorsByPosition();
-        auto found = std::find(m_monitors.begin(), m_monitors.end(), start);
-        if (found == m_monitors.end())
-            found = m_monitors.insert(m_monitors.end(), start); // a monitor added since EnumDisplayMonitors ran
-        m_monitorIndex = static_cast<size_t>(found - m_monitors.begin());
+        // A display change while the list was being built can leave a window's monitor (read earlier) out of the
+        // enumeration: add any such monitor at the end, so its windows can still be reached with Left/Right.
+        for (HMONITOR monitor : m_itemMonitors)
+        {
+            if (std::find(m_monitors.begin(), m_monitors.end(), monitor) == m_monitors.end())
+                m_monitors.push_back(monitor);
+        }
+        // (start is always found: it's the monitor of a listed window.)
+        m_monitorIndex = static_cast<size_t>(std::find(m_monitors.begin(), m_monitors.end(), start) - m_monitors.begin());
         m_startMonitorIndex = m_monitorIndex;
         m_startForeground = foreground;
 
