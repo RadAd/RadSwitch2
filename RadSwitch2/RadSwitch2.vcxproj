@@ -212,7 +212,7 @@
 
   <!--
     Distribution zip: after a Release or ReleaseShared build, copies just the files needed to run into
-    <IntDir>\stage\RadSwitch2\ and zips that folder into the dist\ folder at the root of the repository, e.g.
+    dist\<zip name>\RadSwitch2\ and zips that folder into the dist\ folder at the root of the repository, e.g.
       dist\RadSwitch2-x64.zip              (Release: self-contained)
       dist\RadSwitch2-x64-framework.zip    (ReleaseShared: needs the Windows App Runtime)
     Every platform and configuration has its own name, so they all share dist\.
@@ -246,8 +246,8 @@
   <Target Name="CreateDistZip" AfterTargets="Build" Condition="'$(Configuration)'!='Debug'">
     <PropertyGroup>
       <DistDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\dist\'))</DistDir>
-      <!-- Per build (in the intermediate folder), so builds sharing dist\ don't overwrite each other's files. -->
-      <DistStageRoot>$([System.IO.Path]::GetFullPath('$([MSBuild]::EnsureTrailingSlash('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntDir)'))'))stage\'))</DistStageRoot>
+      <!-- Named after the zip, so builds sharing dist\ don't overwrite each other's files. -->
+      <DistStageRoot>$(DistDir)$(DistName)\</DistStageRoot>
       <DistStageDir>$(DistStageRoot)RadSwitch2\</DistStageDir>
       <DistZip>$(DistDir)$(DistName).zip</DistZip>
     </PropertyGroup>

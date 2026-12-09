@@ -11,8 +11,8 @@
 ; and for the framework-dependent variant also /DFramework=1 and the Runtime* defines described below.
 ;
 ; Defines (all can be overridden with /D on the ISCC command line):
-;   SourceDir  - the staged app folder (RadSwitch2\<Platform>\<Configuration>\stage\RadSwitch2 after a Release or
-;                ReleaseShared build; x86 builds have no <Platform> folder)
+;   SourceDir  - the staged app folder (dist\<zip name>\RadSwitch2 after a Release or ReleaseShared build,
+;                e.g. dist\RadSwitch2-x64\RadSwitch2)
 ;   Platform   - x64, x86 or ARM64: picks the allowed architectures, runtime download and output name
 ;   Framework  - 1 for the framework-dependent (ReleaseShared) build, 0 (default) for self-contained
 ;   OutputDir  - where the setup .exe is written (default: dist\ at the root of the repository)
@@ -24,7 +24,7 @@
   #error Inno Setup 6.3 or later is needed (for the x64compatible architecture identifier).
 #endif
 #ifndef SourceDir
-  #error SourceDir must be defined, e.g. /DSourceDir=<repository>\RadSwitch2\Int\x64Release\stage\RadSwitch2
+  #error SourceDir must be defined, e.g. /DSourceDir=<repository>\dist\RadSwitch2-x64\RadSwitch2
 #endif
 #ifndef Platform
   #define Platform "x64"
