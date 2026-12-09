@@ -16,7 +16,9 @@
 ;   Platform   - x64, x86 or ARM64: picks the allowed architectures, runtime download and output name
 ;   Framework  - 1 for the framework-dependent (ReleaseShared) build, 0 (default) for self-contained
 ;   OutputDir  - where the setup .exe is written (default: dist\ at the root of the repository)
-;   AppVersion - version shown in Apps & features (default: the ProductVersion of SourceDir\RadSwitch2.exe)
+;   AppVersion - version shown in Apps & features (default: the ProductVersion of SourceDir\RadSwitch2.exe).
+;                It also sets the setup .exe's text product version; the setup's numeric version fields always
+;                come from RadSwitch2.exe, since AppVersion may not be numbers only (e.g. 1.1.0-beta).
 
 #if Ver < EncodeVer(6, 3, 0)
   #error Inno Setup 6.3 or later is needed (for the x64compatible architecture identifier).

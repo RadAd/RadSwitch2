@@ -177,7 +177,7 @@ git push origin v1.2.0
 
 ### Versioning
 
-The version is set in one place: `RADSWITCH2_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `RadSwitch2\version.h`, plus `RADSWITCH2_VERSION_SUFFIX` for a pre-release, such as `"-beta"` (set it to `""` for a release). The full version, such as `1.1.0-beta`, is the product version; the file version is the numbers only. It is built into the exe's version resource (Explorer → Properties → Details) and shown in the About box and the crash log. The installer reads `ProductVersion` back from the built exe and uses it as the version shown in **Apps & features**, so the installer and the app always match. To override it when compiling the installer by hand, pass `/DAppVersion=1.2.3` to `ISCC.exe`.
+The version is set in one place: `RADSWITCH2_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `RadSwitch2\version.h`, plus `RADSWITCH2_VERSION_SUFFIX` for a pre-release, such as `"-beta"` (set it to `""` for a release). The full version, such as `1.1.0-beta`, is the product version; the file version is the numbers only. It is built into the exe's version resource (Explorer → Properties → Details) and shown in the About box and the crash log. The installer reads `ProductVersion` back from the built exe and uses it as the version shown in **Apps & features**, so the installer and the app always match. To override it when compiling the installer by hand, pass `/DAppVersion=1.2.3` to `ISCC.exe`. This changes the version in **Apps & features** and the setup file's text version, but the setup file's numeric version still comes from the exe.
 
 ### NuGet packages
 

@@ -44,7 +44,6 @@ namespace
         return path.substr(path.find_last_of(L'\\') + 1);
     }
 
-    // Case-insensitive "contains", using the user's locale rules.
     // The monitor a window is on; for a minimized window, the one it will be restored to.
     HMONITOR MonitorOfWindow(HWND hwnd)
     {
@@ -86,6 +85,7 @@ namespace
         return monitors;
     }
 
+    // Case-insensitive "contains", using the user's locale rules.
     bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part)
     {
         if (part.empty())
