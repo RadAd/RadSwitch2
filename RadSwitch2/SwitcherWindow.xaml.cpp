@@ -298,7 +298,7 @@ namespace winrt::RadSwitch2::implementation
         for (HWND hwnd : WindowEnumerator::GetSwitchableWindows(m_hwnd))
         {
             m_allItems.push_back(make<WindowItem>(hwnd, WindowEnumerator::GetTitle(hwnd), WindowEnumerator::GetIcon(hwnd),
-                                                  IsIconic(hwnd) != FALSE));
+                                                  IsIconic(hwnd) != FALSE, IsHungAppWindow(hwnd) != FALSE));
             m_itemMonitors.push_back(MonitorOfWindow(hwnd));
         }
 

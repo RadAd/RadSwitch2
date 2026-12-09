@@ -17,5 +17,11 @@ namespace RadSwitch2
 
         // Visibility of the minimize glyph at the right of the row.
         Microsoft.UI.Xaml.Visibility MinimizedGlyphVisibility{ get; };
+
+        // True if the window's app wasn't responding when the list opened.
+        Boolean IsHung{ get; };
+
+        // Visibility of the warning glyph at the right of the row.
+        Microsoft.UI.Xaml.Visibility HungGlyphVisibility{ get; };
     }
 }

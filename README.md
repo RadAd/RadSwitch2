@@ -57,6 +57,8 @@ Windows are listed most recently used first. Hidden windows, tool windows and wi
 
 **Minimized windows** are shown with a dimmed icon and title and a minimize mark (—) at the right of the row. Narrator reads them as "*title*, minimized". Windows moves a window to the bottom of the stacking order when it's minimized, so minimized windows tend to appear near the end of the list.
 
+**Windows that aren't responding** (Windows' own test: the app hasn't handled its messages for about 5 seconds) are marked with a yellow warning sign (⚠) at the right of the row. Narrator reads them as "*title*, not responding". You can still switch to them; RadSwitch2 doesn't wait for the app to respond.
+
 Only one copy runs at a time. Starting it again does nothing unless you use `--show` (see below).
 
 ## Command-line options
