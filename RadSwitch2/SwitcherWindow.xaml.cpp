@@ -85,6 +85,13 @@ namespace
         return monitors;
     }
 
+    // True if the listed window `item` is the window that was active, `foreground`. An active dialog is listed as
+    // the window that owns it, so that counts too.
+    bool IsActiveWindow(HWND item, HWND foreground)
+    {
+        return foreground && (item == foreground || item == GetAncestor(foreground, GA_ROOTOWNER));
+    }
+
     // Case-insensitive "contains", using the user's locale rules.
     bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part)
     {
@@ -306,6 +313,23 @@ namespace winrt::RadSwitch2::implementation
         HMONITOR start = foreground ? MonitorOfWindow(foreground) : nullptr;
         if (CountOnMonitor(start) == 0)
             start = m_itemMonitors.front();
+        // If the active window is the only one on its monitor, there's nothing there to switch to: start on the
+        // monitor of the window used before it instead, so a quick Alt+Tab still goes back to the previous window.
+        if (CountOnMonitor(start) == 1)
+        {
+            size_t only = static_cast<size_t>(std::find(m_itemMonitors.begin(), m_itemMonitors.end(), start) - m_itemMonitors.begin());
+            if (IsActiveWindow(reinterpret_cast<HWND>(m_allItems[only].Handle()), foreground))
+            {
+                for (size_t i = 0; i < m_allItems.size(); ++i)
+                {
+                    if (i != only)
+                    {
+                        start = m_itemMonitors[i];
+                        break;
+                    }
+                }
+            }
+        }
         m_monitors = MonitorsByPosition();
         // A display change while the list was being built can leave a window's monitor (read earlier) out of the
         // enumeration: add any such monitor at the end, so its windows can still be reached with Left/Right.
@@ -415,10 +439,7 @@ namespace winrt::RadSwitch2::implementation
         // listed (the desktop, the taskbar...). On another monitor, select its most recently used window.
         bool altTabStart = !filtering && m_monitorIndex == m_startMonitorIndex;
         auto first = m_items.GetAt(0).as<RadSwitch2::WindowItem>();
-        // (An active dialog is listed as the window that owns it.)
-        HWND firstHwnd = reinterpret_cast<HWND>(first.Handle());
-        bool firstIsActive = m_startForeground &&
-                             (firstHwnd == m_startForeground || firstHwnd == GetAncestor(m_startForeground, GA_ROOTOWNER));
+        bool firstIsActive = IsActiveWindow(reinterpret_cast<HWND>(first.Handle()), m_startForeground);
         uint32_t index = !altTabStart     ? 0
                          : m_openedBackward ? count - 1
                          : firstIsActive    ? std::min<uint32_t>(1, count - 1)

@@ -36,7 +36,7 @@ Start `RadSwitch2.exe`. It runs in the background with an icon in the notificati
 
 | Key / action | What it does |
 | --- | --- |
-| **Alt+Tab** | Opens the list, centred on the monitor of the active window and listing only that monitor's windows, with the previous window selected |
+| **Alt+Tab** | Opens the list, centred on the monitor of the active window and listing only that monitor's windows, with the previous window selected. If the active window is the only one on its monitor, the list opens on the monitor of the window used before it instead, so a quick Alt+Tab still switches back |
 | **Alt+Shift+Tab** | Opens the list with the last window selected |
 | **Ctrl+Alt+Tab** | Opens the list and keeps it open once the keys are released, until Enter, a click or Esc |
 | **Tab / Shift+Tab** (Alt held) | Moves the selection down / up (wraps around) |
