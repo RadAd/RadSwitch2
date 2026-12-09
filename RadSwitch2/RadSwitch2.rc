@@ -26,7 +26,7 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "RadAd"
             VALUE "FileDescription", "RadSwitch2"
-            VALUE "FileVersion", RADSWITCH2_VERSION_STRING
+            VALUE "FileVersion", RADSWITCH2_VERSION_NUMBER_STRING
             VALUE "InternalName", "RadSwitch2"
             VALUE "LegalCopyright", "Copyright (C) RadAd"
             VALUE "OriginalFilename", "RadSwitch2.exe"

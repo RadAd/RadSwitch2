@@ -38,14 +38,20 @@ jobs:
             echo "::error::Couldn't read RADSWITCH2_VERSION_MAJOR, _MINOR and _PATCH from RadSwitch2/version.h"
             exit 1
           fi
-          version="$major.$minor.$patch"
+          if ! grep -q -E '^#define[[:space:]]+RADSWITCH2_VERSION_SUFFIX[[:space:]]+"' RadSwitch2/version.h; then
+            echo "::error::Couldn't read RADSWITCH2_VERSION_SUFFIX from RadSwitch2/version.h"
+            exit 1
+          fi
+          suffix=$(sed -n -E 's/^#define[[:space:]]+RADSWITCH2_VERSION_SUFFIX[[:space:]]+"([^"]*)".*/\1/p' RadSwitch2/version.h)
+          version="$major.$minor.$patch$suffix"
 
           if [[ "$TAG" =~ ^v?[0-9] ]]; then
             if [[ ! "$TAG" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
               echo "::error::Tag $TAG isn't a version: use v1.2.3 or 1.2.3, optionally with a suffix such as -beta"
               exit 1
             fi
-            if [[ "${BASH_REMATCH[1]}" != "$version" ]]; then
+            # The suffix must match too, so a beta build can't be released as the final version or the other way round.
+            if [[ "${BASH_REMATCH[1]}${BASH_REMATCH[2]}" != "$version" ]]; then
               echo "::error::Tag $TAG doesn't match the app version $version in RadSwitch2/version.h"
               exit 1
             fi

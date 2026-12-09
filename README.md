@@ -170,14 +170,14 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-- The **Check tag** job checks the tag first, before anything is built. A tag that starts with a digit, or `v` and a digit, must be a version: `v1.2.3` or `1.2.3`, optionally followed by a pre-release suffix such as `-beta` or `-rc.1`. It must match the version in `RadSwitch2\version.h` (see [Versioning](#versioning)). If it isn't a version (`v1.2`, `v1.2.3.4`) or doesn't match, the workflow fails within seconds and nothing is built or released. Update `version.h` first, then tag that commit. Other tags, such as `nightly`, are released without this check.
+- The **Check tag** job checks the tag first, before anything is built. A tag that starts with a digit, or `v` and a digit, must be a version: `v1.2.3` or `1.2.3`, optionally followed by a pre-release suffix such as `-beta` or `-rc.1`. It must match the version in `RadSwitch2\version.h`, including the pre-release suffix: `v1.1.0-beta` for a `-beta` build, and plain `v1.1.0` only once the suffix is removed (see [Versioning](#versioning)). If it isn't a version (`v1.2`, `v1.2.3.4`) or doesn't match, the workflow fails within seconds and nothing is built or released. Update `version.h` first, then tag that commit. Other tags, such as `nightly`, are released without this check.
 - A tag with a hyphen, such as `v1.2.0-beta`, makes a pre-release.
 - If any build fails, no release is made.
 - Re-running the workflow for a tag that already has a release brings it up to date: its files are replaced, files the builds no longer make are removed, and the pre-release flag is set from the tag. Its title and notes are kept, since they may have been edited by hand.
 
 ### Versioning
 
-The version is set in one place: `RADSWITCH2_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `RadSwitch2\version.h`. It is built into the exe's version resource (Explorer → Properties → Details) and shown in the About box and the crash log. The installer reads `ProductVersion` back from the built exe and uses it as the version shown in **Apps & features**, so the installer and the app always match. To override it when compiling the installer by hand, pass `/DAppVersion=1.2.3` to `ISCC.exe`.
+The version is set in one place: `RADSWITCH2_VERSION_MAJOR`, `_MINOR` and `_PATCH` in `RadSwitch2\version.h`, plus `RADSWITCH2_VERSION_SUFFIX` for a pre-release, such as `"-beta"` (set it to `""` for a release). The full version, such as `1.1.0-beta`, is the product version; the file version is the numbers only. It is built into the exe's version resource (Explorer → Properties → Details) and shown in the About box and the crash log. The installer reads `ProductVersion` back from the built exe and uses it as the version shown in **Apps & features**, so the installer and the app always match. To override it when compiling the installer by hand, pass `/DAppVersion=1.2.3` to `ISCC.exe`.
 
 ### NuGet packages
 

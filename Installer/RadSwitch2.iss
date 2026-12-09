@@ -86,7 +86,9 @@ AppPublisher=RadAd
 AppPublisherURL=https://github.com/RadAd/RadSwitch2
 ; Version resource of the setup .exe itself.
 VersionInfoVersion={#GetVersionNumbersString(SourceDir + "\" + AppExe)}
-VersionInfoProductVersion={#AppVersion}
+; Numbers only here; the full version (which may have a pre-release label such as -beta) goes in the text field.
+VersionInfoProductVersion={#GetVersionNumbersString(SourceDir + "\" + AppExe)}
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoDescription={#AppName} Setup
 AppSupportURL=https://github.com/RadAd/RadSwitch2/issues
 
