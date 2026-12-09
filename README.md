@@ -36,10 +36,12 @@ Start `RadSwitch2.exe`. It runs in the background with an icon in the notificati
 
 | Key / action | What it does |
 | --- | --- |
-| **Alt+Tab** | Opens the list, centred on the monitor of the active window, with the previous window selected |
+| **Alt+Tab** | Opens the list, centred on the monitor of the active window and listing only that monitor's windows, with the previous window selected |
 | **Alt+Shift+Tab** | Opens the list with the last window selected |
+| **Ctrl+Alt+Tab** | Opens the list and keeps it open once the keys are released, until Enter, a click or Esc |
 | **Tab / Shift+Tab** (Alt held) | Moves the selection down / up (wraps around) |
-| **Arrow keys** | Move the selection |
+| **Up / Down** | Move the selection |
+| **Left / Right** | Moves the list to the next monitor to the left / right that has windows (wrapping around) and lists that monitor's windows. Minimised windows belong to the monitor they'll be restored on. With one monitor, these move the selection like Up / Down |
 | **Release Alt** | Switches to the selected window (minimised windows are restored) |
 | **Type letters** (Alt can stay held) | Filters the list to windows whose title contains the text, ignoring case, and selects the first match |
 | **Backspace** | Deletes the last filter character |
@@ -61,7 +63,7 @@ Only one copy runs at a time. Starting it again does nothing unless you use `--s
 
 | Option | Description |
 | --- | --- |
-| `--show` (also `/show` or `-show`) | Opens the list immediately, without pressing Alt+Tab. It stays open until you press Enter, click an item, press Esc or click elsewhere. Tab, Shift+Tab and the arrow keys move the selection; Alt isn't needed. If RadSwitch2 is already running, the running copy opens its list and the new process exits. |
+| `--show` (also `/show` or `-show`) | Opens the list immediately, without pressing Alt+Tab. It stays open until you press Enter, click an item, press Esc or click elsewhere. Tab, Shift+Tab, Up and Down move the selection and Left / Right switch monitor; Alt isn't needed. If RadSwitch2 is already running, the running copy opens its list and the new process exits. |
 
 | `--exit` | Asks a RadSwitch2 running from the **same path** to quit, waits until it has (up to 10 seconds), then exits without starting. Does nothing if none is running from that path. Copies elsewhere, such as a development build, are left alone. The installer uses it before upgrading or uninstalling. |
 | `--test-crash` | Fails on purpose at startup, to check that crash logging (below) works on a PC. |

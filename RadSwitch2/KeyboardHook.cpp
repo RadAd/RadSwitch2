@@ -381,15 +381,23 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info, bool& startedSessi
         return true;
 
     case VK_UP:
-    case VK_LEFT:
         if (!m_active) return false;
         invoke(OnMove, -1);
         return true;
 
     case VK_DOWN:
-    case VK_RIGHT:
         if (!m_active) return false;
         invoke(OnMove, 1);
+        return true;
+
+    case VK_LEFT:
+        if (!m_active) return false;
+        invoke(OnSwitchMonitor, -1);
+        return true;
+
+    case VK_RIGHT:
+        if (!m_active) return false;
+        invoke(OnSwitchMonitor, 1);
         return true;
     }
 

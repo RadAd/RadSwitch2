@@ -21,6 +21,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="24" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <FontIcon
                 VerticalAlignment="Center"
@@ -40,6 +41,13 @@
                 VerticalAlignment="Center"
                 FontWeight="SemiBold"
                 TextTrimming="CharacterEllipsis"
+                Visibility="Collapsed" />
+            <!-- Which monitor's windows are listed (Left/Right switch monitor); hidden with a single monitor. -->
+            <TextBlock
+                x:Name="MonitorText"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Visibility="Collapsed" />
         </Grid>
 

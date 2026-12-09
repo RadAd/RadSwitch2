@@ -37,7 +37,10 @@ namespace winrt::RadSwitch2::implementation
         // sticky: the list stays open until Enter, a click or Escape (see KeyboardHook::StartSticky).
         // session: the hook session that Alt+Tab started, or 0 to start a sticky one here (--show).
         void ShowSwitcher(bool backward, bool sticky, uint64_t session);
-        void PositionWindow(HWND foreground, uint32_t itemCount);
+        void PositionWindow(HMONITOR monitor, uint32_t itemCount);
+        void ShowMonitor();
+        void SwitchMonitor(int delta);
+        uint32_t CountOnMonitor(HMONITOR monitor) const;
         void ApplyFilter();
         void MoveSelection(int delta);
         void Commit();
@@ -50,6 +53,10 @@ namespace winrt::RadSwitch2::implementation
         Microsoft::UI::Dispatching::DispatcherQueue m_dispatcher{ nullptr };
         Windows::Foundation::Collections::IObservableVector<Windows::Foundation::IInspectable> m_items{ nullptr }; // shown (filtered)
         std::vector<RadSwitch2::WindowItem> m_allItems;   // every switchable window, in Z-order
+        std::vector<HMONITOR> m_itemMonitors;             // the monitor of each of m_allItems
+        std::vector<HMONITOR> m_monitors;                 // every monitor, left to right
+        size_t m_monitorIndex{ 0 };                       // the monitor (in m_monitors) whose windows are listed
+        size_t m_startMonitorIndex{ 0 };                  // the monitor the list opened on
         std::wstring m_filter;                            // text typed while the list is open
         bool m_openedBackward{ false };
         KeyboardHook m_hook;

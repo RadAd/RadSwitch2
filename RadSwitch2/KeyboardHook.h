@@ -26,7 +26,8 @@ public:
 
     // First Alt+Tab (backward for Alt+Shift+Tab); sticky for Ctrl+Alt+Tab (see StartSticky); the new session.
     std::function<void(bool backward, bool sticky, uint64_t session)> OnShow;
-    std::function<void(int delta)> OnMove;      // Tab / arrows while open
+    std::function<void(int delta)> OnMove;      // Tab / Up / Down while open
+    std::function<void(int delta)> OnSwitchMonitor; // Left (-1) / Right (+1) while open
     std::function<void()> OnCommit;             // Alt released or Enter
     std::function<void()> OnCancel;             // Escape with no filter typed
     std::function<void(wchar_t)> OnChar;        // printable character typed while open (filter)

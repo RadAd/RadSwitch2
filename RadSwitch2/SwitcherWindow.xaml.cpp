@@ -45,6 +45,47 @@ namespace
     }
 
     // Case-insensitive "contains", using the user's locale rules.
+    // The monitor a window is on; for a minimized window, the one it will be restored to.
+    HMONITOR MonitorOfWindow(HWND hwnd)
+    {
+        WINDOWPLACEMENT placement{ sizeof(placement) };
+        if (IsIconic(hwnd) && GetWindowPlacement(hwnd, &placement))
+        {
+            // rcNormalPosition is relative to the primary monitor's work area (except for tool windows), not the
+            // screen: they differ when the taskbar is at the top or left.
+            RECT rect = placement.rcNormalPosition;
+            MONITORINFO primary{ sizeof(primary) };
+            if (!(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) &&
+                GetMonitorInfoW(MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &primary))
+            {
+                OffsetRect(&rect, primary.rcWork.left - primary.rcMonitor.left, primary.rcWork.top - primary.rcMonitor.top);
+            }
+            return MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+        }
+        return MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    }
+
+    // Every monitor, left to right (and top to bottom where they're level), the order Left/Right go through them.
+    std::vector<HMONITOR> MonitorsByPosition()
+    {
+        std::vector<std::pair<RECT, HMONITOR>> found;
+        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT rect, LPARAM data) -> BOOL
+        {
+            reinterpret_cast<std::vector<std::pair<RECT, HMONITOR>>*>(data)->emplace_back(*rect, monitor);
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&found));
+
+        std::sort(found.begin(), found.end(), [](auto const& a, auto const& b)
+        {
+            return a.first.left != b.first.left ? a.first.left < b.first.left : a.first.top < b.first.top;
+        });
+
+        std::vector<HMONITOR> monitors;
+        for (auto const& [rect, monitor] : found)
+            monitors.push_back(monitor);
+        return monitors;
+    }
+
     bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part)
     {
         if (part.empty())
@@ -74,6 +115,7 @@ namespace winrt::RadSwitch2::implementation
         // UI thread. The queue keeps their order, so e.g. a quick Alt+Tab, Tab, release is shown, moved, then picked.
         m_hook.OnShow = [this](bool backward, bool sticky, uint64_t session) { m_dispatcher.TryEnqueue([this, backward, sticky, session] { ShowSwitcher(backward, sticky, session); }); };
         m_hook.OnMove = [this](int delta) { m_dispatcher.TryEnqueue([this, delta] { MoveSelection(delta); }); };
+        m_hook.OnSwitchMonitor = [this](int delta) { m_dispatcher.TryEnqueue([this, delta] { SwitchMonitor(delta); }); };
         m_hook.OnCommit = [this] { m_dispatcher.TryEnqueue([this] { Commit(); }); };
         m_hook.OnCancel = [this] { m_dispatcher.TryEnqueue([this] { HideSwitcher(); }); };
         m_hook.OnChar = [this](wchar_t ch) { m_dispatcher.TryEnqueue([this, ch] { m_filter.push_back(ch); ApplyFilter(); }); };
@@ -245,25 +287,35 @@ namespace winrt::RadSwitch2::implementation
         HWND foreground = GetForegroundWindow();
 
         m_allItems.clear();
+        m_itemMonitors.clear();
         for (HWND hwnd : WindowEnumerator::GetSwitchableWindows(m_hwnd))
         {
             m_allItems.push_back(make<WindowItem>(hwnd, WindowEnumerator::GetTitle(hwnd), WindowEnumerator::GetIcon(hwnd),
                                                   IsIconic(hwnd) != FALSE));
+            m_itemMonitors.push_back(MonitorOfWindow(hwnd));
         }
 
-        uint32_t count = static_cast<uint32_t>(m_allItems.size());
-        if (count == 0)
+        if (m_allItems.empty())
         {
             m_hook.Stop(m_hookSession);
             return;
         }
 
-        // Size for the full list; the window keeps this size while a filter is typed.
-        PositionWindow(foreground, count);
+        // Start on the monitor of the active window, or if it has no windows to list (e.g. the desktop is active),
+        // on the monitor of the most recently used window.
+        HMONITOR start = foreground ? MonitorOfWindow(foreground) : nullptr;
+        if (CountOnMonitor(start) == 0)
+            start = m_itemMonitors.front();
+        m_monitors = MonitorsByPosition();
+        auto found = std::find(m_monitors.begin(), m_monitors.end(), start);
+        if (found == m_monitors.end())
+            found = m_monitors.insert(m_monitors.end(), start); // a monitor added since EnumDisplayMonitors ran
+        m_monitorIndex = static_cast<size_t>(found - m_monitors.begin());
+        m_startMonitorIndex = m_monitorIndex;
 
         m_filter.clear();
         m_openedBackward = backward;
-        ApplyFilter();
+        ShowMonitor();
 
         m_visible = true;
         Activate();
@@ -277,13 +329,67 @@ namespace winrt::RadSwitch2::implementation
             HideSwitcher();
     }
 
+    uint32_t SwitcherWindow::CountOnMonitor(HMONITOR monitor) const
+    {
+        return static_cast<uint32_t>(std::count(m_itemMonitors.begin(), m_itemMonitors.end(), monitor));
+    }
+
+    // Moves the list to the monitor m_monitorIndex names and lists that monitor's windows.
+    void SwitcherWindow::ShowMonitor()
+    {
+        HMONITOR monitor = m_monitors[m_monitorIndex];
+
+        // Size for the monitor's full list; the window keeps this size while a filter is typed.
+        PositionWindow(monitor, CountOnMonitor(monitor));
+
+        // Which monitor this is, when there's more than one (numbered left to right, the order of Left/Right).
+        bool several = m_monitors.size() > 1;
+        MonitorText().Text(several ? L"Monitor " + std::to_wstring(m_monitorIndex + 1) + L" of " +
+                                         std::to_wstring(m_monitors.size())
+                                   : L"");
+        MonitorText().Visibility(several ? Visibility::Visible : Visibility::Collapsed);
+
+        ApplyFilter();
+    }
+
+    void SwitcherWindow::SwitchMonitor(int delta)
+    {
+        if (!m_visible)
+            return;
+
+        // With one monitor, Left/Right move the selection as Up/Down do.
+        size_t monitorCount = m_monitors.size();
+        if (monitorCount < 2)
+        {
+            MoveSelection(delta);
+            return;
+        }
+
+        // The next monitor that way with any windows on it, wrapping around (or this one again, if it's the only one).
+        for (size_t step = 1; step <= monitorCount; ++step)
+        {
+            size_t index = (m_monitorIndex + monitorCount + (delta < 0 ? monitorCount - step : step)) % monitorCount;
+            if (CountOnMonitor(m_monitors[index]) > 0)
+            {
+                if (index != m_monitorIndex)
+                {
+                    m_monitorIndex = index;
+                    ShowMonitor();
+                }
+                return;
+            }
+        }
+    }
+
     void SwitcherWindow::ApplyFilter()
     {
+        // (Can run after the list has closed, from keys queued before it did: then nothing is listed.)
+        HMONITOR monitor = m_monitorIndex < m_monitors.size() ? m_monitors[m_monitorIndex] : nullptr;
         m_items.Clear();
-        for (auto const& item : m_allItems)
+        for (size_t i = 0; i < m_allItems.size(); ++i)
         {
-            if (ContainsIgnoreCase(item.Title(), m_filter))
-                m_items.Append(item);
+            if (m_itemMonitors[i] == monitor && ContainsIgnoreCase(m_allItems[i].Title(), m_filter))
+                m_items.Append(m_allItems[i]);
         }
 
         bool filtering = !m_filter.empty();
@@ -297,21 +403,22 @@ namespace winrt::RadSwitch2::implementation
         if (count == 0)
             return;
 
-        // With a filter, select the best (first) match. Without one, use the normal Alt+Tab
-        // starting point: the previous window, or the last one for Alt+Shift+Tab.
-        uint32_t index = filtering ? 0 : (m_openedBackward ? count - 1 : std::min<uint32_t>(1, count - 1));
+        // With a filter, select the best (first) match. Without one, on the monitor the list opened on, use the
+        // normal Alt+Tab starting point: the previous window (the first is the active one), or the last one for
+        // Alt+Shift+Tab. On another monitor, select its most recently used window.
+        bool altTabStart = !filtering && m_monitorIndex == m_startMonitorIndex;
+        uint32_t index = !altTabStart ? 0 : (m_openedBackward ? count - 1 : std::min<uint32_t>(1, count - 1));
         WindowList().SelectedIndex(static_cast<int32_t>(index));
         WindowList().ScrollIntoView(m_items.GetAt(index));
     }
 
-    void SwitcherWindow::PositionWindow(HWND foreground, uint32_t itemCount)
+    void SwitcherWindow::PositionWindow(HMONITOR monitor, uint32_t itemCount)
     {
-        // Show on the monitor that holds the currently active window.
-        DisplayArea display = foreground
-            ? DisplayArea::GetFromWindowId(GetWindowIdFromWindow(foreground), DisplayAreaFallback::Primary)
-            : DisplayArea::Primary();
-
-        RectInt32 work = display.WorkArea();
+        MONITORINFO info{ sizeof(info) };
+        if (!GetMonitorInfoW(monitor, &info))
+            GetMonitorInfoW(MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &info);
+        RectInt32 work{ info.rcWork.left, info.rcWork.top, info.rcWork.right - info.rcWork.left,
+                        info.rcWork.bottom - info.rcWork.top };
         double scale = Win32::GetScaleForRect(work);
 
         int width = std::min(static_cast<int>(WidthDip * scale), work.Width);
@@ -356,6 +463,7 @@ namespace winrt::RadSwitch2::implementation
         AppWindow().Hide();
         m_items.Clear();
         m_allItems.clear();
+        m_itemMonitors.clear();
         m_filter.clear();
     }
 
