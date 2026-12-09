@@ -71,7 +71,9 @@ namespace
         for (WPARAM type : { ICON_BIG, ICON_SMALL2, ICON_SMALL })
         {
             DWORD_PTR result = 0;
-            if (SendMessageTimeoutW(hwnd, WM_GETICON, type, 0, SMTO_ABORTIFHUNG, 100, &result) && result)
+            if (!SendMessageTimeoutW(hwnd, WM_GETICON, type, 0, SMTO_ABORTIFHUNG, 100, &result))
+                break; // timed out or hung: the other sizes would only wait again
+            if (result)
                 return reinterpret_cast<HICON>(result);
         }
 

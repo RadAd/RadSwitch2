@@ -16,10 +16,14 @@ namespace Win32
         SendInput(ARRAYSIZE(inputs), inputs, sizeof(INPUT));
     }
 
+    // Everything here must return straight away even if the target app has stopped responding: the calls that wait
+    // for the window's thread (ShowWindow, BringWindowToTop) would block the UI thread, and with it Alt+Tab, until
+    // the app recovers. The async versions (ShowWindowAsync, SetWindowPos with SWP_ASYNCWINDOWPOS) queue the change
+    // on the window's own thread instead.
     void ActivateWindow(HWND hwnd)
     {
         if (IsIconic(hwnd))
-            ShowWindow(hwnd, SW_RESTORE);
+            ShowWindowAsync(hwnd, SW_RESTORE);
 
         ForceForeground(hwnd);
     }
@@ -29,19 +33,22 @@ namespace Win32
         if (SetForegroundWindow(hwnd))
             return;
 
+        // Raise it before attaching: SWP_ASYNCWINDOWPOS only queues the change while this thread's input isn't
+        // attached to the window's thread. Attached (when the window's own app is in the foreground), it waits like
+        // BringWindowToTop, which blocks while that app isn't responding.
+        SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
+
         DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
         DWORD currentThread = GetCurrentThreadId();
 
         if (foregroundThread != 0 && foregroundThread != currentThread)
         {
             AttachThreadInput(currentThread, foregroundThread, TRUE);
-            BringWindowToTop(hwnd);
             SetForegroundWindow(hwnd);
             AttachThreadInput(currentThread, foregroundThread, FALSE);
         }
         else
         {
-            BringWindowToTop(hwnd);
             SetForegroundWindow(hwnd);
         }
     }
