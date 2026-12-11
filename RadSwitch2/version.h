@@ -4,11 +4,11 @@
 // Used by the exe's version resource (RadSwitch2.rc), the About box and the crash log.
 // The installer reads it back from the built exe, so Apps & features shows the same version.
 #define RADSWITCH2_VERSION_MAJOR 1
-#define RADSWITCH2_VERSION_MINOR 1
+#define RADSWITCH2_VERSION_MINOR 2
 #define RADSWITCH2_VERSION_PATCH 0
 // Pre-release label, with its leading hyphen ("-beta", "-rc.1"), or "" for a release. A release is tagged
 // v1.2.3 and a pre-release v1.2.3-beta: the release workflow checks the tag matches (see README).
-#define RADSWITCH2_VERSION_SUFFIX ""
+#define RADSWITCH2_VERSION_SUFFIX "-beta"
 
 #define RADSWITCH2_STRINGIZE2(x) #x
 #define RADSWITCH2_STRINGIZE(x) RADSWITCH2_STRINGIZE2(x)
