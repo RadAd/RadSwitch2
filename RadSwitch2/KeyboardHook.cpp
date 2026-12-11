@@ -312,7 +312,9 @@ bool KeyboardHook::HandleKeyDown(KBDLLHOOKSTRUCT const& info, bool& startedSessi
     auto invoke = [](auto const& fn, auto... args) { if (fn) fn(args...); };
 
     DWORD vk = info.vkCode;
-    bool altDown = (info.flags & LLKHF_ALTDOWN) != 0;
+    // LLKHF_ALTDOWN isn't set while Ctrl is also held (Ctrl+Alt+key is an ordinary key, not a system key), so
+    // Ctrl+Alt+Tab is recognised from Alt's own state.
+    bool altDown = (info.flags & LLKHF_ALTDOWN) != 0 || (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
 
     switch (vk)
     {
