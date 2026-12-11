@@ -213,8 +213,8 @@
   <!--
     Distribution zip: after a Release or ReleaseShared build, copies just the files needed to run into
     dist\<zip name>\RadSwitch2\ and zips that folder into the dist\ folder at the root of the repository, e.g.
-      dist\RadSwitch2-x64.zip              (Release: self-contained)
-      dist\RadSwitch2-x64-framework.zip    (ReleaseShared: needs the Windows App Runtime)
+      dist\RadSwitch2-x64-full.zip         (Release: self-contained)
+      dist\RadSwitch2-x64.zip              (ReleaseShared: needs the Windows App Runtime)
     Every platform and configuration has its own name, so they all share dist\.
     Everything is inside a RadSwitch2\ folder, so extracting always gives a complete folder.
   -->
@@ -222,7 +222,7 @@
     <DistPlatform Condition="'$(Platform)'=='Win32'">x86</DistPlatform>
     <DistPlatform Condition="'$(Platform)'!='Win32'">$(Platform)</DistPlatform>
     <DistName>RadSwitch2-$(DistPlatform)</DistName>
-    <DistName Condition="'$(Configuration)'=='ReleaseShared'">RadSwitch2-$(DistPlatform)-framework</DistName>
+    <DistName Condition="'$(Configuration)'!='ReleaseShared'">RadSwitch2-$(DistPlatform)-full</DistName>
   </PropertyGroup>
   <!--
     Visual C++ runtime: RadSwitch2.exe uses msvcp140.dll, vcruntime140.dll and (except x86) vcruntime140_1.dll.
@@ -295,8 +295,8 @@
   <!--
     Installer: after a Release or ReleaseShared build, compiles Installer\RadSwitch2.iss with Inno Setup into
     dist\<zip name>-setup.exe, from the same staged files as the zip:
-      Release:       RadSwitch2-<platform>-setup.exe            (self-contained)
-      ReleaseShared: RadSwitch2-<platform>-framework-setup.exe  (offers to install the Windows App Runtime)
+      Release:       RadSwitch2-<platform>-full-setup.exe       (self-contained)
+      ReleaseShared: RadSwitch2-<platform>-setup.exe            (offers to install the Windows App Runtime)
     Inno Setup is found via the ISCC environment variable or its usual per-user / all-users install folders.
     If it isn't installed, a warning is shown and the installer is skipped.
   -->

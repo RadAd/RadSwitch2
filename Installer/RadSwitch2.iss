@@ -1,8 +1,8 @@
 ; RadSwitch2 installer (Inno Setup 6.3 or later).
 ;
 ; One script builds both variants:
-;   Self-contained   (Release build):        RadSwitch2-<Platform>-setup.exe
-;   Framework-dependent (ReleaseShared build): RadSwitch2-<Platform>-framework-setup.exe
+;   Self-contained   (Release build):        RadSwitch2-<Platform>-full-setup.exe
+;   Framework-dependent (ReleaseShared build): RadSwitch2-<Platform>-setup.exe
 ;     - needs the Windows App Runtime; if it's missing, setup offers to download and install it.
 ;
 ; Normally built automatically after a Release / ReleaseShared build (see CreateInstaller in RadSwitch2.vcxproj).
@@ -12,7 +12,7 @@
 ;
 ; Defines (all can be overridden with /D on the ISCC command line):
 ;   SourceDir  - the staged app folder (dist\<zip name>\RadSwitch2 after a Release or ReleaseShared build,
-;                e.g. dist\RadSwitch2-x64\RadSwitch2)
+;                e.g. dist\RadSwitch2-x64-full\RadSwitch2)
 ;   Platform   - x64, x86 or ARM64: picks the allowed architectures, runtime download and output name
 ;   Framework  - 1 for the framework-dependent (ReleaseShared) build, 0 (default) for self-contained
 ;   OutputDir  - where the setup .exe is written (default: dist\ at the root of the repository)
@@ -24,7 +24,7 @@
   #error Inno Setup 6.3 or later is needed (for the x64compatible architecture identifier).
 #endif
 #ifndef SourceDir
-  #error SourceDir must be defined, e.g. /DSourceDir=<repository>\dist\RadSwitch2-x64\RadSwitch2
+  #error SourceDir must be defined, e.g. /DSourceDir=<repository>\dist\RadSwitch2-x64-full\RadSwitch2
 #endif
 #ifndef Platform
   #define Platform "x64"
@@ -51,10 +51,10 @@
 
 #if Framework == "1"
   #define Variant "framework"
-  #define OutputName AppName + "-" + Platform + "-framework-setup"
+  #define OutputName AppName + "-" + Platform + "-setup"
 #else
   #define Variant "self-contained"
-  #define OutputName AppName + "-" + Platform + "-setup"
+  #define OutputName AppName + "-" + Platform + "-full-setup"
 #endif
 
 #if Framework == "1"

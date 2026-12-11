@@ -72,13 +72,13 @@ jobs:
       matrix:
         include:
           # Self-contained: Windows App SDK runtime DLLs included (~60 MB), runs anywhere.
-          - { configuration: Release,       platform: x64,   artifact: RadSwitch2-x64 }
-          - { configuration: Release,       platform: x86,   artifact: RadSwitch2-x86 }
-          - { configuration: Release,       platform: ARM64, artifact: RadSwitch2-ARM64 }
+          - { configuration: Release,       platform: x64,   artifact: RadSwitch2-x64-full }
+          - { configuration: Release,       platform: x86,   artifact: RadSwitch2-x86-full }
+          - { configuration: Release,       platform: ARM64, artifact: RadSwitch2-ARM64-full }
           # Framework-dependent: a few MB, needs the Windows App Runtime 2.7+ installed.
-          - { configuration: ReleaseShared, platform: x64,   artifact: RadSwitch2-x64-framework }
-          - { configuration: ReleaseShared, platform: x86,   artifact: RadSwitch2-x86-framework }
-          - { configuration: ReleaseShared, platform: ARM64, artifact: RadSwitch2-ARM64-framework }
+          - { configuration: ReleaseShared, platform: x64,   artifact: RadSwitch2-x64 }
+          - { configuration: ReleaseShared, platform: x86,   artifact: RadSwitch2-x86 }
+          - { configuration: ReleaseShared, platform: ARM64, artifact: RadSwitch2-ARM64 }
           # Debug: build only, to check it still compiles.
           - { configuration: Debug,         platform: x64,   artifact: '' }
 
@@ -127,7 +127,7 @@ jobs:
           "setup=$setup" >> $env:GITHUB_OUTPUT
 
       # archive: false uploads the zip as-is (no zip-in-a-zip); the artifact is named after the file,
-      # e.g. RadSwitch2-x64-framework.zip.
+      # e.g. RadSwitch2-x64.zip.
       - name: Upload distribution zip
         if: matrix.artifact != ''
         uses: actions/upload-artifact@v7
