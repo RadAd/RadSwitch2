@@ -1,4 +1,4 @@
-# RadSwitch2
+# <img src="RadSwitch2/Assets/RadSwitch2.png" alt="" width="48" height="48" align="top"> RadSwitch2
 
 [![Build](https://github.com/RadAd/RadSwitch2/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/RadAd/RadSwitch2/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/RadAd/RadSwitch2)](https://github.com/RadAd/RadSwitch2/releases/latest)
@@ -11,26 +11,6 @@
 
 An Alt+Tab replacement for Windows 10/11, written in C++/WinRT with WinUI 3 (Windows App SDK).
 Instead of thumbnails, it shows open windows as a simple vertical list with each window's icon and title.
-
-## Installing
-
-Run `RadSwitch2-<platform>-full-setup.exe` (`x64` for most PCs, `ARM64` for Arm PCs). It installs for your user account only by default, so no admin rights are needed; it can also install for all users. It offers:
-
-- **Start RadSwitch2 when I sign in to Windows** (ticked by default). Adds RadSwitch2 to your sign-in startup apps. You can also turn this off later in **Settings → Apps → Startup**.
-- **Launch RadSwitch2** on the last page (ticked by default).
-
-It adds a Start menu shortcut and an entry in **Apps & features**, which is where you uninstall it. Installing a newer version over an old one first closes the running RadSwitch2. Uninstalling closes it and removes the startup entry.
-
-There are two installers per platform:
-
-| Installer | Size | Windows App Runtime |
-| --- | --- | --- |
-| `RadSwitch2-<platform>-full-setup.exe` | ~13 MB | Included (self-contained) |
-| `RadSwitch2-<platform>-setup.exe` | ~2.5 MB | Uses the shared Windows App Runtime 2.7+. If it isn't installed, setup adds a ticked **"Download and install the Windows App Runtime 2.7"** option. It downloads Microsoft's runtime installer (about 120 MB, pinned to version 2.7.0) and runs it quietly before installing RadSwitch2. If you untick it, RadSwitch2 offers the download when it first starts. |
-
-Both install the same app, with its own copy of the Visual C++ runtime, so the Visual C++ Redistributable isn't needed. Installing one replaces the other; when switching between them, setup first silently uninstalls the other so its files don't remain.
-
-Alternatively, use one of the zips (see [Distribution zip](#distribution-zip)): extract the `RadSwitch2` folder anywhere and run `RadSwitch2.exe`.
 
 ## Using it
 
@@ -68,11 +48,30 @@ Only one copy runs at a time. Starting it again does nothing unless you use `--s
 | Option | Description |
 | --- | --- |
 | `--show` (also `/show` or `-show`) | Opens the list immediately, without pressing Alt+Tab. It stays open until you press Enter, click an item, press Esc or click elsewhere. Tab, Shift+Tab, Up and Down move the selection and Left / Right switch monitor; Alt isn't needed. If RadSwitch2 is already running, the running copy opens its list and the new process exits. |
-
 | `--exit` | Asks a RadSwitch2 running from the **same path** to quit, waits until it has (up to 10 seconds), then exits without starting. Does nothing if none is running from that path. Copies elsewhere, such as a development build, are left alone. The installer uses it before upgrading or uninstalling. |
 | `--test-crash` | Fails on purpose at startup, to check that crash logging (below) works on a PC. |
 
 `--show` is mainly for testing. In the **Debug** configuration the project passes it automatically, so pressing **F5** in Visual Studio opens the list straight away.
+
+## Installing
+
+Run `RadSwitch2-<platform>-full-setup.exe` (`x64` for most PCs, `ARM64` for Arm PCs). It installs for your user account only by default, so no admin rights are needed; it can also install for all users. It offers:
+
+- **Start RadSwitch2 when I sign in to Windows** (ticked by default). Adds RadSwitch2 to your sign-in startup apps. You can also turn this off later in **Settings → Apps → Startup**.
+- **Launch RadSwitch2** on the last page (ticked by default).
+
+It adds a Start menu shortcut and an entry in **Apps & features**, which is where you uninstall it. Installing a newer version over an old one first closes the running RadSwitch2. Uninstalling closes it and removes the startup entry.
+
+There are two installers per platform:
+
+| Installer | Size | Windows App Runtime |
+| --- | --- | --- |
+| `RadSwitch2-<platform>-full-setup.exe` | ~13 MB | Included (self-contained) |
+| `RadSwitch2-<platform>-setup.exe` | ~2.5 MB | Uses the shared Windows App Runtime 2.7+. If it isn't installed, setup adds a ticked **"Download and install the Windows App Runtime 2.7"** option. It downloads Microsoft's runtime installer (about 120 MB, pinned to version 2.7.0) and runs it quietly before installing RadSwitch2. If you untick it, RadSwitch2 offers the download when it first starts. |
+
+Both install the same app, with its own copy of the Visual C++ runtime, so the Visual C++ Redistributable isn't needed. Installing one replaces the other; when switching between them, setup first silently uninstalls the other so its files don't remain.
+
+Alternatively, use one of the zips (see [Distribution zip](#distribution-zip)): extract the `RadSwitch2` folder anywhere and run `RadSwitch2.exe`.
 
 ## Crash log
 
