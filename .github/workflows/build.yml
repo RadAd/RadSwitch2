@@ -65,8 +65,8 @@ jobs:
   build:
     name: ${{ matrix.configuration }} | ${{ matrix.platform }}
     needs: check-tag
-    # windows-2022 ships Visual Studio 2022 with the C++ (v143) toolset, ARM64 tools and Windows SDKs.
-    runs-on: windows-2022
+    # windows-2025 ships Visual Studio 2026 with the C++ (v145) toolset, ARM64 tools and Windows SDKs.
+    runs-on: windows-2025
     strategy:
       fail-fast: false
       matrix:

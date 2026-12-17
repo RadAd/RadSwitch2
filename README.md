@@ -6,6 +6,7 @@
 ![GitHub Commits Since Latest](https://img.shields.io/github/commits-since/RadAd/RadSwitch2/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![Architectures](https://img.shields.io/badge/arch-x64%20%7C%20x86%20%7C%20ARM64-2F5C8F)
+[![Visual Studio 2026](https://img.shields.io/badge/Visual%20Studio-2026-5C2D91)](#requirements)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![WinUI 3](https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%202.7-5B7CFA)
 
@@ -94,11 +95,15 @@ This is the first thing to look at when it fails on another PC. Run `RadSwitch2.
 - Set the environment variable `RADSWITCH2_NO_CRASH_DIALOG=1` to skip the message box, for example in automated tests.
 - Some failures can't be caught: Windows ends the process before the app can react. For example, when the Windows App Runtime can't be loaded at all, the runtime's own download prompt or error appears instead.
 
+## Requirements
+- Visual Studio 2026 with **Desktop development with C++** and **WinUI application development** (including *C++ WinUI app development tools*)
+- Windows 10 1809 or later
+
 ## Building
 
 Requirements:
 
-- Visual Studio 2022 with the **Desktop development with C++** workload (MSVC v143 toolset)
+- Visual Studio 2026 with the **Desktop development with C++** workload (MSVC v145 toolset)
 - Windows 10/11 SDK (10.0.22621 or later)
 
 Steps:
@@ -154,7 +159,7 @@ msbuild RadSwitch2.sln -p:Configuration=ReleaseShared -p:Platform=x64
 
 ### Continuous integration (GitHub Actions)
 
-`.github/workflows/build.yml` builds the solution on GitHub's hosted `windows-2022` runner, which has Visual Studio 2022 and the C++ tools. It runs on every push and pull request, and on demand from the repository's **Actions** tab (**Build** → **Run workflow**).
+`.github/workflows/build.yml` builds the solution on GitHub's hosted `windows-2025` runner, which has Visual Studio 2026 and the C++ tools. It runs on every push and pull request, and on demand from the repository's **Actions** tab (**Build** → **Run workflow**).
 
 | Job | Artifact |
 | --- | --- |
