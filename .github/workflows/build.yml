@@ -97,9 +97,11 @@ jobs:
           key: nuget-${{ hashFiles('RadSwitch2/packages.config') }}
 
       # Release and ReleaseShared builds also create an installer with Inno Setup (CreateInstaller in RadSwitch2.vcxproj).
+      # Pinned, so a new Inno Setup release can't change the installers unnoticed. To upgrade, change the version here
+      # (see https://community.chocolatey.org/packages/innosetup for the available ones).
       - name: Install Inno Setup
         if: matrix.artifact != ''
-        run: choco install innosetup -y --no-progress
+        run: choco install innosetup --version 6.7.1 -y --no-progress
 
       - name: Restore NuGet packages
         run: msbuild RadSwitch2.sln -t:restore -p:RestorePackagesConfig=true -nologo -v:minimal
